@@ -1,4 +1,4 @@
-
+import OpossumBrand from "@/components/OpossumBrand";
 const modules = [
   {
     name: "Projects",
@@ -46,10 +46,7 @@ export default function Home() {
           <div className="text-xs font-semibold uppercase tracking-[0.3em] text-[#777c6c]">
             Modular intelligence
           </div>
-          <h1 className="mt-3 text-3xl font-semibold tracking-tight">
-            OPOSSUM<span className="text-[#7b8961]">.</span>
-          </h1>
-          <p className="mt-2 text-sm text-[#73776d]">CORE workspace · v0.1</p>
+          <OpossumBrand subtitle="CORE workspace · v0.1" />
         </div>
 
         <div className="mb-3 text-xs font-semibold uppercase tracking-[0.2em] text-[#85897d]">
