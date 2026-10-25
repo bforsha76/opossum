@@ -5,36 +5,42 @@ const modules = [
     code: "01",
     description: "Organize objectives, tasks, and project progress.",
     status: "Foundation",
+    href: "/projects",
   },
   {
     name: "Knowledge",
     code: "02",
     description: "Bring business documents and knowledge together.",
     status: "Planned",
+    href: "/knowledge",
   },
   {
     name: "Estimates",
     code: "03",
     description: "Develop material calculations and project estimates.",
     status: "Planned",
+    href: "/estimate",
   },
   {
     name: "Inventory",
     code: "04",
     description: "Track materials, stock, and shop resources.",
     status: "Planned",
+    href: "/inventory",
   },
   {
     name: "Maker",
     code: "05",
     description: "Connect designs, fabrication, and manufacturing.",
     status: "Planned",
+    href: "/maker",
   },
   {
     name: "Market",
     code: "06",
     description: "Support products, sales, and customer activity.",
     status: "Planned",
+    href: "/market",
   },
 ];
 
@@ -163,24 +169,32 @@ export default function Home() {
 
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               {modules.map((module) => (
-                <article
-                  key={module.code}
-                  className="rounded-2xl border border-[#deded3] bg-white/70 p-5 transition hover:-translate-y-0.5 hover:border-[#aab39a]"
-                >
-                  <div className="mb-6 flex items-center justify-between">
-                    <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#e8ebdf] text-sm font-semibold text-[#647251]">
-                      {module.code}
-                    </span>
-                    <span className="rounded-full bg-[#f0f0e9] px-3 py-1 text-xs text-[#777c70]">
-                      {module.status}
-                    </span>
-                  </div>
-                  <h3 className="text-lg font-semibold">{module.name}</h3>
-                  <p className="mt-2 min-h-12 text-sm leading-6 text-[#777c70]">
-                    {module.description}
-                  </p>
-                </article>
-              ))}
+  <a
+    key={module.code}
+    href={module.href}
+    className="block rounded-2xl border border-[#deded3] bg-white/70 p-5 transition hover:-translate-y-0.5 hover:border-[#aab39a] hover:bg-white"
+  >
+    <div className="mb-6 flex items-center justify-between">
+      <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#e8ebdf] text-sm font-semibold text-[#647251]">
+        {module.code}
+      </span>
+
+      <span className="rounded-full bg-[#f0f0e9] px-3 py-1 text-xs text-[#777c70]">
+        {module.status}
+      </span>
+    </div>
+
+    <h3 className="text-lg font-semibold">{module.name}</h3>
+
+    <p className="mt-2 min-h-12 text-sm leading-6 text-[#777c70]">
+      {module.description}
+    </p>
+
+    <div className="mt-4 text-xs font-medium text-[#647251]">
+      Open module →
+    </div>
+  </a>
+))}
             </div>
           </section>
 

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
+import OpossumSidebar from "@/components/OpossumSidebar";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -18,13 +19,23 @@ export const metadata: Metadata = {
     "Opossum CORE — the central workspace for an integrated, AI-enabled business management ecosystem.",
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
   return (
     <html
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full">
+        <div className="min-h-screen bg-[#f6f5f0] md:flex">
+          <OpossumSidebar />
+
+          <div className="min-w-0 flex-1">{children}</div>
+        </div>
+      </body>
     </html>
   );
 }
