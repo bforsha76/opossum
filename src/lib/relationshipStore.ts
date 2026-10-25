@@ -19,6 +19,7 @@ const VALID_MODULES: OpossumModule[] = [
   "estimate",
   "inventory",
   "maker",
+  "suppliers",
   "market",
 ];
 
