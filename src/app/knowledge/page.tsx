@@ -2,7 +2,13 @@
 
 import { useEffect, useState } from "react";
 import OpossumWorkspace from "@/components/OpossumWorkspace";
-import { syncKnowledgeProjectRelationships } from "@/lib/relationshipStore";
+import {
+  getRelationshipsForRecord,
+  loadRelationships,
+  syncKnowledgeProjectRelationships,
+} from "@/lib/relationshipStore";
+
+import type { OpossumRelationship } from "@/types/relationships";
 type KnowledgeRecord = {
   id: string;
   title: string;
@@ -25,6 +31,7 @@ export default function KnowledgePage() {
   const [sortOrder, setSortOrder] = useState("newest");
   const [records, setRecords] = useState<KnowledgeRecord[]>([]);
   const [projects, setProjects] = useState<ProjectOption[]>([]);
+  const [relationships, setRelationships] = useState<OpossumRelationship[]>([]);
   const [selectedProjectIds, setSelectedProjectIds] = useState<string[]>([]);
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("Procedures");
@@ -111,6 +118,18 @@ useEffect(() => {
     });
   }
 }, [records, search, categoryFilter, sortOrder]);
+useEffect(() => {
+  try {
+    setRelationships(loadRelationships());
+  } catch (error) {
+    console.error(
+      "Could not load shared Opossum relationships:",
+      error
+    );
+
+    setRelationships([]);
+  }
+}, []);
 function saveRecord() {
   const trimmedTitle = title.trim();
   const trimmedDescription = description.trim();
@@ -195,7 +214,55 @@ const recordId = editingId ?? crypto.randomUUID();
   setCategory(record.category);
   setDescription(record.description);
   setTagsInput((record.tags ?? []).join(", "));
-  setSelectedProjectIds(record.projectIds ?? []);
+let projectIds: string[] = [];
+
+try {
+  projectIds = getRelationshipsForRecord({
+    module: "knowledge",
+    recordId: record.id,
+  })
+    .filter(
+      (relationship) =>
+        relationship.relationshipType === "related_to" &&
+        relationship.source.module === "knowledge" &&
+        relationship.source.recordId === record.id &&
+        relationship.target.module === "projects"
+    )
+    .map((relationship) => relationship.target.recordId);
+} catch (error) {
+  console.error(
+    "Could not load shared project relationships:",
+    error
+  );
+}
+
+// Fall back to the legacy field for records not yet migrated.
+if (projectIds.length === 0) {
+  const legacyProjectIds = Array.isArray(record.projectIds)
+    ? record.projectIds.filter(
+        (projectId) => typeof projectId === "string"
+      )
+    : [];
+
+  projectIds = legacyProjectIds;
+
+  // Migrate any legacy links encountered during editing.
+  if (legacyProjectIds.length > 0) {
+    try {
+      syncKnowledgeProjectRelationships(
+        record.id,
+        legacyProjectIds
+      );
+    } catch (error) {
+      console.error(
+        "Could not migrate legacy project relationships:",
+        error
+      );
+    }
+  }
+}
+
+setSelectedProjectIds(projectIds);
   setRecordToDelete(null);
 }
 
@@ -713,24 +780,40 @@ const sortedRecords = [...filteredRecords].sort((a, b) => {
                       {record.category}
                     </span>
                   </div>
-                  {(record.projectIds ?? []).length > 0 && (
+      {relationships.some(
+  (relationship) =>
+    relationship.relationshipType === "related_to" &&
+    relationship.source.module === "knowledge" &&
+    relationship.source.recordId === record.id &&
+    relationship.target.module === "projects"
+) && (
   <div className="mt-3 flex flex-wrap items-center gap-2">
     <span className="text-xs font-semibold text-[#485443]">
       Related Projects:
     </span>
 
-    {(record.projectIds ?? []).map((projectId) => {
-      const project = projects.find((item) => item.id === projectId);
+    {relationships
+      .filter(
+        (relationship) =>
+          relationship.relationshipType === "related_to" &&
+          relationship.source.module === "knowledge" &&
+          relationship.source.recordId === record.id &&
+          relationship.target.module === "projects"
+      )
+      .map((relationship) => {
+        const project = projects.find(
+          (item) => item.id === relationship.target.recordId
+        );
 
-      return project ? (
-        <span
-          key={projectId}
-          className="rounded-full border border-[#deded3] bg-[#f6f5f0] px-3 py-1 text-xs text-[#485443]"
-        >
-          {project.name}
-        </span>
-      ) : null;
-    })}
+        return project ? (
+          <span
+            key={relationship.id}
+            className="rounded-full border border-[#deded3] bg-[#f6f5f0] px-3 py-1 text-xs text-[#485443]"
+          >
+            {project.name}
+          </span>
+        ) : null;
+      })}
   </div>
 )}
 
