@@ -1,4 +1,7 @@
-import { OPOSSUM_RELATIONSHIP_TYPES } from "@/types/relationships";
+import {
+  OPOSSUM_RELATIONSHIP_TYPES,
+  isRelationshipAllowed,
+} from "@/types/relationships";
 
 import type {
   OpossumEntityReference,
@@ -118,7 +121,23 @@ export function saveRelationships(
       "Relationships can only be saved in the browser."
     );
   }
+const invalidRelationship = relationships.find(
+  (relationship) =>
+    !isRelationshipAllowed(
+      relationship.source,
+      relationship.target,
+      relationship.relationshipType
+    )
+);
 
+if (invalidRelationship) {
+  throw new Error(
+    `Cannot save relationship "${invalidRelationship.relationshipType}" ` +
+      `from "${invalidRelationship.source.module}" ` +
+      `to "${invalidRelationship.target.module}": ` +
+      "the module direction is not allowed."
+  );
+}
   if (!relationships.every(isOpossumRelationship)) {
     throw new Error(
       "Cannot save invalid Opossum relationships."
@@ -158,6 +177,11 @@ export function addRelationship(
   if (!isEntityReference(source) || !isEntityReference(target)) {
     throw new Error("The source or target reference is invalid.");
   }
+  if (!isRelationshipAllowed(source, target, relationshipType)) {
+  throw new Error(
+    `Relationship "${relationshipType}" is not allowed from "${source.module}" to "${target.module}".`
+  );
+}
 
   if (!isOpossumRelationshipType(relationshipType)) {
     throw new Error(
