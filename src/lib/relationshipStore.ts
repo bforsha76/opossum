@@ -1,7 +1,10 @@
+import { OPOSSUM_RELATIONSHIP_TYPES } from "@/types/relationships";
+
 import type {
   OpossumEntityReference,
   OpossumModule,
   OpossumRelationship,
+  OpossumRelationshipType,
 } from "@/types/relationships";
 
 const STORAGE_KEY = "opossum-relationships-v1";
@@ -20,6 +23,15 @@ function isOpossumModule(value: unknown): value is OpossumModule {
   return (
     typeof value === "string" &&
     VALID_MODULES.includes(value as OpossumModule)
+  );
+}
+
+function isOpossumRelationshipType(
+  value: unknown
+): value is OpossumRelationshipType {
+  return (
+    typeof value === "string" &&
+    (OPOSSUM_RELATIONSHIP_TYPES as readonly string[]).includes(value)
   );
 }
 
@@ -50,10 +62,10 @@ function isOpossumRelationship(
 
   return (
     typeof candidate.id === "string" &&
+    candidate.id.length > 0 &&
     isEntityReference(candidate.source) &&
     isEntityReference(candidate.target) &&
-    typeof candidate.relationshipType === "string" &&
-    candidate.relationshipType.trim().length > 0 &&
+    isOpossumRelationshipType(candidate.relationshipType) &&
     typeof candidate.createdAt === "string" &&
     typeof candidate.updatedAt === "string"
   );
@@ -141,28 +153,23 @@ export function getRelationshipsForRecord(
 export function addRelationship(
   source: OpossumEntityReference,
   target: OpossumEntityReference,
-  relationshipType: string
+  relationshipType: OpossumRelationshipType
 ): OpossumRelationship {
-  const normalizedType = relationshipType.trim();
-
-  if (!normalizedType) {
-    throw new Error("A relationship type is required.");
+  if (!isEntityReference(source) || !isEntityReference(target)) {
+    throw new Error("The source or target reference is invalid.");
   }
 
-  if (
-    !isEntityReference(source) ||
-    !isEntityReference(target)
-  ) {
-    throw new Error("The source or target reference is invalid.");
+  if (!isOpossumRelationshipType(relationshipType)) {
+    throw new Error(
+      "Unsupported relationship type. Choose a type from the Opossum catalog."
+    );
   }
 
   if (
     source.module === target.module &&
     source.recordId === target.recordId
   ) {
-    throw new Error(
-      "A record cannot be related to itself."
-    );
+    throw new Error("A record cannot be related to itself.");
   }
 
   const relationships = loadRelationships();
@@ -173,7 +180,7 @@ export function addRelationship(
       relationship.source.recordId === source.recordId &&
       relationship.target.module === target.module &&
       relationship.target.recordId === target.recordId &&
-      relationship.relationshipType === normalizedType
+      relationship.relationshipType === relationshipType
   );
 
   if (existing) {
@@ -186,7 +193,7 @@ export function addRelationship(
     id: crypto.randomUUID(),
     source,
     target,
-    relationshipType: normalizedType,
+    relationshipType,
     createdAt: now,
     updatedAt: now,
   };
@@ -206,6 +213,7 @@ export function deleteRelationship(id: string): void {
     relationships.filter((relationship) => relationship.id !== id)
   );
 }
+
 /**
  * Copy existing Knowledge-to-Projects links into the shared
  * relationship store without deleting or changing legacy records.
@@ -242,7 +250,6 @@ export function migrateLegacyKnowledgeProjectRelationships(): number {
     );
   }
 
-  // Read existing shared relationships before making changes.
   const relationships = loadRelationships();
 
   const relationshipKey = (
@@ -311,7 +318,7 @@ export function migrateLegacyKnowledgeProjectRelationships(): number {
 
       const now = new Date().toISOString();
 
-      relationships.push({
+      const relationship: OpossumRelationship = {
         id: crypto.randomUUID(),
         source: {
           module: "knowledge",
@@ -324,20 +331,21 @@ export function migrateLegacyKnowledgeProjectRelationships(): number {
         relationshipType: "related_to",
         createdAt: now,
         updatedAt: now,
-      });
+      };
 
+      relationships.push(relationship);
       existingKeys.add(key);
       addedCount += 1;
     }
   }
 
-  // Write only when new relationships were found.
   if (addedCount > 0) {
     saveRelationships(relationships);
   }
 
   return addedCount;
 }
+
 /**
  * Synchronize a Knowledge record's project links with the
  * shared relationship store.
