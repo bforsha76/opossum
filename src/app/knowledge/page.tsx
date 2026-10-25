@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import OpossumWorkspace from "@/components/OpossumWorkspace";
-
+import { syncKnowledgeProjectRelationships } from "@/lib/relationshipStore";
 type KnowledgeRecord = {
   id: string;
   title: string;
@@ -130,8 +130,8 @@ function saveRecord() {
     ),
   ];
 
-  const now = new Date().toISOString();
- 
+const now = new Date().toISOString();
+const recordId = editingId ?? crypto.randomUUID(); 
 
   const updatedRecords: KnowledgeRecord[] = editingId
     ? records.map((record) =>
@@ -149,7 +149,7 @@ function saveRecord() {
       )
     : [
         {
-          id: crypto.randomUUID(),
+  id: recordId,
           title: trimmedTitle,
           category,
           description: trimmedDescription,
@@ -163,6 +163,18 @@ function saveRecord() {
 
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedRecords));
+    try {
+  syncKnowledgeProjectRelationships(recordId, selectedProjectIds);
+} catch (relationshipError) {
+  console.error(
+    "The record was saved, but its project relationships could not be synchronized:",
+    relationshipError
+  );
+
+  alert(
+    "Your knowledge record was saved, but its project links could not be updated. Please edit the record and save again."
+  );
+}
     setRecords(updatedRecords);
     setEditingId(null);
     setTitle("");

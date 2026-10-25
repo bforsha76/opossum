@@ -1,7 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import {
+  migrateLegacyKnowledgeProjectRelationships,
+  loadRelationships,
+} from "@/lib/relationshipStore";
 
+import type { OpossumRelationship } from "@/types/relationships";
 type Task = {
   id: string;
   title: string;
@@ -59,6 +64,7 @@ const initialProjects: Project[] = [
 export default function ProjectsPage() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [knowledgeRecords, setKnowledgeRecords] = useState<RelatedKnowledge[]>([]);
+  const [relationships, setRelationships] = useState<OpossumRelationship[]>([]);
   const [loaded, setLoaded] = useState(false);
 
   const [name, setName] = useState("");
@@ -84,7 +90,32 @@ useEffect(() => {
     console.error("Could not load Opossum projects:", error);
     setProjects(initialProjects);
   }
+// Migrate existing Knowledge-to-Projects links.
+try {
+  const addedCount =
+    migrateLegacyKnowledgeProjectRelationships();
 
+  if (addedCount > 0) {
+    console.info(
+      `Opossum migrated ${addedCount} Knowledge-to-Projects relationships.`
+    );
+  }
+} catch (error) {
+  console.error(
+    "Could not migrate Knowledge-to-Projects relationships:",
+    error
+  );
+}
+// Load the shared relationship store.
+try {
+  setRelationships(loadRelationships());
+} catch (error) {
+  console.error(
+    "Could not load shared Opossum relationships:",
+    error
+  );
+  setRelationships([]);
+}
   // Load Knowledge records.
   try {
     const savedKnowledge = localStorage.getItem("opossum-knowledge-v1");
@@ -347,7 +378,16 @@ useEffect(() => {
                       : Math.round(
                           (completed / project.tasks.length) * 100
                         );
-
+const relatedKnowledge = knowledgeRecords.filter((record) =>
+  relationships.some(
+    (relationship) =>
+      relationship.relationshipType === "related_to" &&
+      relationship.source.module === "knowledge" &&
+      relationship.source.recordId === record.id &&
+      relationship.target.module === "projects" &&
+      relationship.target.recordId === project.id
+  )
+);
                   return (
 <div
   role="button"
@@ -392,31 +432,26 @@ useEffect(() => {
   />
 </div>
 
-{knowledgeRecords.some((record) =>
-  record.projectIds.includes(project.id)
-) && (
+{relatedKnowledge.length > 0 && (
   <div className="mt-4 border-t border-[#e8e7df] pt-3">
     <p className="mb-2 text-xs font-semibold text-[#465744]">
       Related Knowledge
     </p>
 
     <div className="flex flex-wrap gap-2">
-{knowledgeRecords
-  .filter((record) => record.projectIds.includes(project.id))
-  .map((record) => (
-    <a
-      key={record.id}
-      href={`/knowledge#knowledge-record-${record.id}`}
-      onClick={(event) => event.stopPropagation()}
-      className="rounded-full border border-[#deded3] bg-[#f6f5f0] px-3 py-1 text-xs text-[#485443] underline-offset-2 transition hover:bg-[#e9ede3] hover:underline"
-    >
-      {record.title}
-    </a>
-  ))}
+      {relatedKnowledge.map((record) => (
+        <a
+          key={record.id}
+          href={`/knowledge#knowledge-record-${record.id}`}
+          onClick={(event) => event.stopPropagation()}
+          className="rounded-full border border-[#deded3] bg-[#f6f5f0] px-3 py-1 text-xs text-[#485443] underline-offset-2 transition hover:bg-[#e9ede3] hover:underline"
+        >
+          {record.title}
+        </a>
+      ))}
     </div>
   </div>
-)}
-</div>                  );
+)}</div>                  );
                 })}
               </div>
             )}
