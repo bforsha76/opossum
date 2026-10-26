@@ -57,51 +57,68 @@ const [recordToDelete, setRecordToDelete] = useState<string | null>(null);
     updatedAt: record.updatedAt ?? record.createdAt ?? new Date().toISOString(),
   }));
 
+Promise.resolve().then(() => {
   setRecords(upgradedRecords);
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(upgradedRecords));
-}
+});
+
+localStorage.setItem(STORAGE_KEY, JSON.stringify(upgradedRecords));}
     } catch (error) {
       console.error("Could not load knowledge records:", error);
     }
   }, []);
 useEffect(() => {
-  try {
-    const savedProjects = localStorage.getItem("opossum-projects-v1");
+  let cancelled = false;
 
-    if (!savedProjects) {
-      setProjects([]);
+  Promise.resolve().then(() => {
+    if (cancelled) {
       return;
     }
 
-    const parsedProjects: unknown = JSON.parse(savedProjects);
+    try {
+      const savedProjects = localStorage.getItem(
+        "opossum-projects-v1"
+      );
 
-    if (!Array.isArray(parsedProjects)) {
+      if (!savedProjects) {
+        setProjects([]);
+        return;
+      }
+
+      const parsedProjects: unknown = JSON.parse(savedProjects);
+
+      if (!Array.isArray(parsedProjects)) {
+        setProjects([]);
+        return;
+      }
+
+      const validProjects = parsedProjects
+        .filter(
+          (
+            project: unknown
+          ): project is { id: string; name: string } =>
+            typeof project === "object" &&
+            project !== null &&
+            "id" in project &&
+            typeof project.id === "string" &&
+            "name" in project &&
+            typeof project.name === "string"
+        )
+        .map((project) => ({
+          id: project.id,
+          name: project.name,
+        }));
+
+      setProjects(validProjects);
+    } catch (error) {
+      console.error("Could not load Opossum projects:", error);
       setProjects([]);
-      return;
     }
+  });
 
-    const validProjects = parsedProjects
-      .filter(
-        (project: unknown): project is { id: string; name: string } =>
-          typeof project === "object" &&
-          project !== null &&
-          "id" in project &&
-          typeof project.id === "string" &&
-          "name" in project &&
-          typeof project.name === "string"
-      )
-      .map((project) => ({
-        id: project.id,
-        name: project.name,
-      }));
-
-    setProjects(validProjects);
-  } catch (error) {
-    console.error("Could not load Opossum projects:", error);
-    setProjects([]);
-  }
-}, []);
-useEffect(() => {
+  return () => {
+    cancelled = true;
+  };
+}, []);useEffect(() => {
   const hash = window.location.hash;
 
   if (!hash.startsWith("#knowledge-record-")) {
@@ -119,16 +136,18 @@ useEffect(() => {
   }
 }, [records, search, categoryFilter, sortOrder]);
 useEffect(() => {
-  try {
-    setRelationships(loadRelationships());
-  } catch (error) {
-    console.error(
-      "Could not load shared Opossum relationships:",
-      error
-    );
+  Promise.resolve().then(() => {
+    try {
+      setRelationships(loadRelationships());
+    } catch (error) {
+      console.error(
+        "Could not load shared Opossum relationships:",
+        error
+      );
 
-    setRelationships([]);
-  }
+      setRelationships([]);
+    }
+  });
 }, []);
 function saveRecord() {
   const trimmedTitle = title.trim();

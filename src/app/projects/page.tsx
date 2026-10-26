@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import {
   migrateLegacyKnowledgeProjectRelationships,
   loadRelationships,
@@ -82,14 +83,23 @@ useEffect(() => {
     const saved = localStorage.getItem(STORAGE_KEY);
 
     if (saved) {
-      setProjects(JSON.parse(saved) as Project[]);
-    } else {
-      setProjects(initialProjects);
-    }
-  } catch (error) {
-    console.error("Could not load Opossum projects:", error);
+const parsedProjects = JSON.parse(saved) as Project[];
+
+Promise.resolve().then(() => {
+  setProjects(parsedProjects);
+});
+} else {
+  Promise.resolve().then(() => {
     setProjects(initialProjects);
-  }
+  });
+}
+} catch (error) {
+  console.error("Could not load Opossum projects:", error);
+
+  Promise.resolve().then(() => {
+    setProjects(initialProjects);
+  });
+}
 // Migrate existing Knowledge-to-Projects links.
 try {
   const addedCount =
@@ -107,22 +117,27 @@ try {
   );
 }
 // Load the shared relationship store.
-try {
-  setRelationships(loadRelationships());
-} catch (error) {
-  console.error(
-    "Could not load shared Opossum relationships:",
-    error
-  );
-  setRelationships([]);
-}
+Promise.resolve().then(() => {
+  try {
+    setRelationships(loadRelationships());
+  } catch (error) {
+    console.error(
+      "Could not load shared Opossum relationships:",
+      error
+    );
+
+    setRelationships([]);
+  }
+});
   // Load Knowledge records.
   try {
     const savedKnowledge = localStorage.getItem("opossum-knowledge-v1");
 
-    if (!savedKnowledge) {
-      setKnowledgeRecords([]);
-    } else {
+   if (!savedKnowledge) {
+  Promise.resolve().then(() => {
+    setKnowledgeRecords([]);
+  });
+} else {
       const parsedKnowledge: unknown = JSON.parse(savedKnowledge);
 
       if (Array.isArray(parsedKnowledge)) {
@@ -153,17 +168,26 @@ try {
               : [],
           }));
 
-        setKnowledgeRecords(validRecords);
+          Promise.resolve().then(() => {
+          setKnowledgeRecords(validRecords);
+        });
       } else {
-        setKnowledgeRecords([]);
+        Promise.resolve().then(() => {
+          setKnowledgeRecords([]);
+        });
       }
     }
   } catch (error) {
     console.error("Could not load Opossum Knowledge records:", error);
-    setKnowledgeRecords([]);
+
+    Promise.resolve().then(() => {
+      setKnowledgeRecords([]);
+    });
   }
 
+ Promise.resolve().then(() => {
   setLoaded(true);
+});
 }, []);
   useEffect(() => {
     if (loaded) {
@@ -255,12 +279,12 @@ try {
       <div className="mx-auto max-w-6xl">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-[#deded4] pb-6">
           <div>
-            <a
+            <Link
               href="/"
               className="text-sm text-[#74796a] hover:text-[#292c27]"
             >
               ← Back to CORE
-            </a>
+            </Link>
 
             <p className="mt-5 text-xs font-semibold uppercase tracking-[0.24em] text-[#798568]">
               OPOSSUM CORE / MODULE 01
@@ -440,15 +464,15 @@ const relatedKnowledge = knowledgeRecords.filter((record) =>
 
     <div className="flex flex-wrap gap-2">
       {relatedKnowledge.map((record) => (
-        <a
+        <Link
           key={record.id}
           href={`/knowledge#knowledge-record-${record.id}`}
           onClick={(event) => event.stopPropagation()}
           className="rounded-full border border-[#deded3] bg-[#f6f5f0] px-3 py-1 text-xs text-[#485443] underline-offset-2 transition hover:bg-[#e9ede3] hover:underline"
         >
           {record.title}
-        </a>
-      ))}
+</Link>
+ ))}
     </div>
   </div>
 )}</div>                  );
