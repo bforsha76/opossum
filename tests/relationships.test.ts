@@ -2,6 +2,8 @@
   addRelationship,
   deleteRelationship,
   loadRelationships,
+  migrateLegacyKnowledgeProjectRelationships,
+  syncKnowledgeProjectRelationships,
 } from "../src/lib/relationshipStore";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -209,6 +211,118 @@ test("Malformed saved JSON is rejected without being overwritten", () => {
     assert.equal(
       mock.storage.getItem("opossum-relationships-v1"),
       malformedData
+    );
+  } finally {
+    mock.restore();
+  }
+});
+test("Legacy migration is idempotent", () => {
+  const mock = installMemoryStorage();
+
+  try {
+    mock.storage.setItem(
+      "opossum-knowledge-v1",
+      JSON.stringify([
+        {
+          id: "knowledge-1",
+          projectIds: ["project-1", "project-2"],
+        },
+      ])
+    );
+
+    const firstAdded =
+      migrateLegacyKnowledgeProjectRelationships();
+
+    assert.equal(firstAdded, 2);
+    assert.equal(loadRelationships().length, 2);
+
+    const secondAdded =
+      migrateLegacyKnowledgeProjectRelationships();
+
+    assert.equal(secondAdded, 0);
+    assert.equal(loadRelationships().length, 2);
+
+    assert.deepEqual(
+      loadRelationships()
+        .map((relationship) => relationship.target.recordId)
+        .sort(),
+      ["project-1", "project-2"]
+    );
+  } finally {
+    mock.restore();
+  }
+});
+
+test("Synchronization adds, retains, and removes project links", () => {
+  const mock = installMemoryStorage();
+
+  try {
+    syncKnowledgeProjectRelationships("knowledge-1", [
+      "project-1",
+      "project-2",
+    ]);
+
+    assert.equal(loadRelationships().length, 2);
+
+    // Saving the same selection again must not add duplicates.
+    syncKnowledgeProjectRelationships("knowledge-1", [
+      "project-1",
+      "project-2",
+    ]);
+
+    assert.equal(loadRelationships().length, 2);
+
+    // Deselecting project-1 should remove only that link.
+    syncKnowledgeProjectRelationships("knowledge-1", [
+      "project-2",
+    ]);
+
+    const saved = loadRelationships();
+
+    assert.equal(saved.length, 1);
+    assert.equal(
+      saved[0].source.recordId,
+      "knowledge-1"
+    );
+    assert.equal(
+      saved[0].target.recordId,
+      "project-2"
+    );
+  } finally {
+    mock.restore();
+  }
+});
+
+test("Synchronization preserves other records' relationships", () => {
+  const mock = installMemoryStorage();
+
+  try {
+    const unrelated = addRelationship(
+      entity("knowledge", "other-knowledge"),
+      entity("projects", "other-project"),
+      "related_to"
+    );
+
+    syncKnowledgeProjectRelationships("knowledge-1", [
+      "project-1",
+    ]);
+
+    const saved = loadRelationships();
+
+    assert.equal(saved.length, 2);
+
+    assert.ok(
+      saved.some(
+        (relationship) => relationship.id === unrelated.id
+      )
+    );
+
+    assert.ok(
+      saved.some(
+        (relationship) =>
+          relationship.source.recordId === "knowledge-1" &&
+          relationship.target.recordId === "project-1"
+      )
     );
   } finally {
     mock.restore();
