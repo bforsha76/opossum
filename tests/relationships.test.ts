@@ -1,4 +1,9 @@
-﻿import test from "node:test";
+﻿import {
+  addRelationship,
+  deleteRelationship,
+  loadRelationships,
+} from "../src/lib/relationshipStore";
+import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
@@ -80,4 +85,132 @@ test("Projects-to-Projects uses_material is rejected", () => {
     checkRelationship("projects", "projects", "uses_material"),
     false
   );
+});
+function installMemoryStorage() {
+  const values = new Map<string, string>();
+
+  const storage = {
+    getItem(key: string): string | null {
+      return values.get(key) ?? null;
+    },
+
+    setItem(key: string, value: string): void {
+      values.set(key, String(value));
+    },
+  };
+
+  const originalWindow = Object.getOwnPropertyDescriptor(
+    globalThis,
+    "window"
+  );
+
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    writable: true,
+    value: { localStorage: storage },
+  });
+
+  return {
+    storage,
+
+    restore(): void {
+      if (originalWindow) {
+        Object.defineProperty(
+          globalThis,
+          "window",
+          originalWindow
+        );
+      } else {
+        Reflect.deleteProperty(globalThis, "window");
+      }
+    },
+  };
+}
+test("Creating a relationship saves it to shared storage", () => {
+  const mock = installMemoryStorage();
+
+  try {
+    const created = addRelationship(
+      entity("knowledge", "knowledge-1"),
+      entity("projects", "project-1"),
+      "related_to"
+    );
+
+    const saved = loadRelationships();
+
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].id, created.id);
+    assert.equal(saved[0].source.recordId, "knowledge-1");
+    assert.equal(saved[0].target.recordId, "project-1");
+  } finally {
+    mock.restore();
+  }
+});
+
+test("Creating the same relationship twice does not create a duplicate", () => {
+  const mock = installMemoryStorage();
+
+  try {
+    const source = entity("knowledge", "knowledge-1");
+    const target = entity("projects", "project-1");
+
+    const first = addRelationship(source, target, "related_to");
+    const second = addRelationship(source, target, "related_to");
+
+    assert.equal(second.id, first.id);
+    assert.equal(loadRelationships().length, 1);
+  } finally {
+    mock.restore();
+  }
+});
+
+test("Deleting a relationship preserves unrelated relationships", () => {
+  const mock = installMemoryStorage();
+
+  try {
+    const first = addRelationship(
+      entity("knowledge", "knowledge-1"),
+      entity("projects", "project-1"),
+      "related_to"
+    );
+
+    const second = addRelationship(
+      entity("knowledge", "knowledge-2"),
+      entity("inventory", "item-1"),
+      "references"
+    );
+
+    deleteRelationship(first.id);
+
+    const saved = loadRelationships();
+
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].id, second.id);
+  } finally {
+    mock.restore();
+  }
+});
+
+test("Malformed saved JSON is rejected without being overwritten", () => {
+  const mock = installMemoryStorage();
+  const malformedData = "{invalid-json";
+
+  try {
+    mock.storage.setItem(
+      "opossum-relationships-v1",
+      malformedData
+    );
+
+    assert.throws(
+      () => loadRelationships(),
+      /invalid JSON/
+    );
+
+    assert.equal(
+      mock.storage.getItem("opossum-relationships-v1"),
+      malformedData
+    );
+  } finally {
+    mock.restore();
+  }
 });
