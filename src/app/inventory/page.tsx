@@ -8,6 +8,7 @@ import OpossumWorkspace from "@/components/OpossumWorkspace";
 import InventoryStockMovements from "@/components/InventoryStockMovements";
 
 const STORAGE_KEY = "opossum-inventory-v1";
+const MOVEMENTS_STORAGE_KEY = "opossum-inventory-movements-v1";
 
 const INVENTORY_CATEGORIES = [
   "Lumber",
@@ -421,23 +422,71 @@ export default function InventoryPage() {
     closeForm();
   }
 
-  function deleteItem(item: InventoryItem) {
-    const confirmed = window.confirm(
-      `Delete "${item.name}" from your inventory? This cannot be undone.`
+function deleteItem(item: InventoryItem) {
+  // Protect historical stock movements from being orphaned.
+  try {
+    const savedMovementData = window.localStorage.getItem(
+      MOVEMENTS_STORAGE_KEY
     );
 
-    if (!confirmed) {
-      return;
-    }
+    if (savedMovementData !== null) {
+      const parsedMovements: unknown = JSON.parse(savedMovementData);
 
-    setItems((current) =>
-      current.filter((existing) => existing.id !== item.id)
+      if (!Array.isArray(parsedMovements)) {
+        throw new Error("Stock movement data is not a valid list.");
+      }
+
+      const hasHistory = parsedMovements.some((movement: unknown) => {
+        if (
+          typeof movement !== "object" ||
+          movement === null ||
+          !("itemId" in movement) ||
+          typeof movement.itemId !== "string"
+        ) {
+          // If a record cannot be identified safely, block deletion.
+          return true;
+        }
+
+        return movement.itemId === item.id;
+      });
+
+      if (hasHistory) {
+        window.alert(
+          `Cannot delete "${item.name}" because it has stock movement history. ` +
+            "Its history must be preserved. An Archive feature can be added later."
+        );
+        return;
+      }
+    }
+  } catch (error) {
+    console.error(
+      "Could not verify inventory stock history:",
+      error
     );
 
-    if (editingId === item.id) {
-      closeForm();
-    }
+    window.alert(
+      "The stock history could not be verified safely. The item has not been deleted."
+    );
+
+    return;
   }
+
+  const confirmed = window.confirm(
+    `Delete "${item.name}" from your inventory? This cannot be undone.`
+  );
+
+  if (!confirmed) {
+    return;
+  }
+
+  setItems((current) =>
+    current.filter((existing) => existing.id !== item.id)
+  );
+
+  if (editingId === item.id) {
+    closeForm();
+  }
+}
 
   return (
     <OpossumWorkspace
