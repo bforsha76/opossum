@@ -5,6 +5,8 @@ import type { FormEvent } from "react";
 
 import OpossumWorkspace from "@/components/OpossumWorkspace";
 
+import InventoryStockMovements from "@/components/InventoryStockMovements";
+
 const STORAGE_KEY = "opossum-inventory-v1";
 
 const INVENTORY_CATEGORIES = [
@@ -1005,6 +1007,28 @@ export default function InventoryPage() {
             </div>
           )}
         </section>
+        <InventoryStockMovements
+  items={items.map((item) => ({
+    id: item.id,
+    name: item.name,
+    quantity: item.quantity,
+    unit: item.unit,
+  }))}
+  disabled={Boolean(storageError)}
+  onAdjustStock={(itemId, newQuantity) => {
+    setItems((current) =>
+      current.map((item) =>
+        item.id === itemId
+          ? {
+              ...item,
+              quantity: newQuantity,
+              updatedAt: new Date().toISOString(),
+            }
+          : item
+      )
+    );
+  }}
+/>
 
         <p className="text-xs leading-5 text-[#858779]">
           Inventory value is an estimate based on the costs you enter. This
