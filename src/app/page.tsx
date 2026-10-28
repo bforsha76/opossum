@@ -1,4 +1,5 @@
 import OpossumBrand from "@/components/OpossumBrand";
+import AICommandCenter from "@/components/AICommandCenter";
 const modules = [
   {
     name: "Projects",
@@ -114,21 +115,7 @@ export default function Home() {
         </header>
 
         <div className="mx-auto max-w-7xl px-6 py-10 sm:px-10">
-          <section id="overview" className="mb-12">
-            <p className="mb-4 text-xs font-semibold uppercase tracking-[0.25em] text-[#7c8966]">
-              One ecosystem. Many capabilities.
-            </p>
-            <h2 className="max-w-3xl text-4xl font-semibold leading-tight tracking-tight sm:text-6xl">
-              Turn your objectives
-              <br />
-              into coordinated action.
-            </h2>
-            <p className="mt-6 max-w-2xl text-base leading-7 text-[#6b7065]">
-              Opossum is a modular intelligence platform designed to help
-              individuals and organizations coordinate knowledge, projects,
-              tools, and business operations from one shared workspace.
-            </p>
-          </section>
+          
 
           <section className="mb-12 grid gap-4 sm:grid-cols-3">
             <div className="rounded-2xl border border-[#deded3] bg-white/70 p-5">
@@ -198,44 +185,7 @@ export default function Home() {
             </div>
           </section>
 
-          <section id="assistant" className="mb-12">
-            <div className="rounded-3xl bg-[#30392e] p-7 text-[#f5f4ef] sm:p-10">
-              <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[#b7c4a5]">
-                Intelligence interface
-              </p>
-              <h2 className="mt-4 text-3xl font-semibold">AI Command Center</h2>
-              <p className="mt-3 max-w-2xl text-sm leading-6 text-[#d0d4c9]">
-                A unified place to define objectives, explore information, and
-                coordinate work across Opossum&apos;s specialized capabilities.
-              </p>
-
-              <div className="mt-7 rounded-2xl border border-white/15 bg-white/5 p-4">
-                <p className="mb-3 text-xs text-[#c4cbbb]">
-                  Example objective
-                </p>
-                <p className="text-sm">
-                  &ldquo;Prepare a product estimate using approved material
-                  costs and the current project specifications.&rdquo;
-                </p>
-                <div className="mt-5 flex flex-wrap gap-2">
-                  <span className="rounded-full border border-white/20 px-3 py-1.5 text-xs">
-                    Projects
-                  </span>
-                  <span className="rounded-full border border-white/20 px-3 py-1.5 text-xs">
-                    Knowledge
-                  </span>
-                  <span className="rounded-full border border-white/20 px-3 py-1.5 text-xs">
-                    Estimates
-                  </span>
-                </div>
-              </div>
-
-              <p className="mt-5 text-xs leading-5 text-[#c4cbbb]">
-                Concept preview only. The AI assistant, objective processing,
-                and integrations are not connected yet.
-              </p>
-            </div>
-          </section>
+<AICommandCenter />
 
           <section id="activity" className="mb-8">
             <div className="rounded-2xl border border-[#deded3] bg-white/70 p-6">
