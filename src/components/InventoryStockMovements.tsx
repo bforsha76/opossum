@@ -25,13 +25,21 @@ type StockMovement = {
   unit: string;
   reason: string;
   createdAt: string;
-};
 
+  // Purchase details for stock receipts.
+  supplier?: string;
+  purchaseUnitCost?: number;
+  purchaseTotalCost?: number;
+  purchaseReference?: string;
+};
 type MovementDraft = {
   itemId: string;
   kind: MovementKind;
   quantity: string;
   reason: string;
+  supplier: string;
+  purchaseUnitCost: string;
+  purchaseReference: string;
 };
 
 type InventoryStockMovementsProps = {
@@ -81,6 +89,18 @@ function isStockMovement(value: unknown): value is StockMovement {
     movement.quantityAfter >= 0 &&
     typeof movement.unit === "string" &&
     typeof movement.reason === "string" &&
+    (typeof movement.supplier === "undefined" ||
+  typeof movement.supplier === "string") &&
+(typeof movement.purchaseUnitCost === "undefined" ||
+  (typeof movement.purchaseUnitCost === "number" &&
+    Number.isFinite(movement.purchaseUnitCost) &&
+    movement.purchaseUnitCost >= 0)) &&
+(typeof movement.purchaseTotalCost === "undefined" ||
+  (typeof movement.purchaseTotalCost === "number" &&
+    Number.isFinite(movement.purchaseTotalCost) &&
+    movement.purchaseTotalCost >= 0)) &&
+(typeof movement.purchaseReference === "undefined" ||
+  typeof movement.purchaseReference === "string") &&
     typeof movement.createdAt === "string"
   );
 }
@@ -91,11 +111,20 @@ function createEmptyDraft(): MovementDraft {
     kind: "Received",
     quantity: "",
     reason: "",
+    supplier: "",
+    purchaseUnitCost: "",
+    purchaseReference: "",
   };
 }
 
+function formatCurrency(value: number): string {
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+  }).format(value);
+}
 function formatDate(value: string): string {
-  const date = new Date(value);
+const date = new Date(value);
 
   return Number.isNaN(date.getTime())
     ? value
@@ -229,6 +258,41 @@ export default function InventoryStockMovements({
     }
 
     const reason = draft.reason.trim();
+    const supplier =
+  draft.kind === "Received" ? draft.supplier.trim() : "";
+
+const purchaseReference =
+  draft.kind === "Received"
+    ? draft.purchaseReference.trim()
+    : "";
+
+let purchaseUnitCost: number | undefined;
+let purchaseTotalCost: number | undefined;
+
+if (
+  draft.kind === "Received" &&
+  draft.purchaseUnitCost.trim() !== ""
+) {
+  const parsedPurchaseUnitCost = Number(draft.purchaseUnitCost);
+
+  if (
+    !Number.isFinite(parsedPurchaseUnitCost) ||
+    parsedPurchaseUnitCost < 0
+  ) {
+    setFormError("Purchase cost must be a valid non-negative amount.");
+    return;
+  }
+
+  const calculatedTotal = amount * parsedPurchaseUnitCost;
+
+  if (!Number.isFinite(calculatedTotal)) {
+    setFormError("The total purchase cost is outside the supported range.");
+    return;
+  }
+
+  purchaseUnitCost = parsedPurchaseUnitCost;
+  purchaseTotalCost = calculatedTotal;
+}
 
     if (!reason) {
       setFormError("Enter a reason for the stock movement.");
@@ -270,6 +334,14 @@ export default function InventoryStockMovements({
       unit: item.unit,
       reason,
       createdAt: new Date().toISOString(),
+      ...(draft.kind === "Received"
+  ? {
+      supplier,
+      purchaseUnitCost,
+      purchaseTotalCost,
+      purchaseReference,
+    }
+  : {}),
     };
 
     onAdjustStock(item.id, quantityAfter);
@@ -429,6 +501,70 @@ export default function InventoryStockMovements({
                 className={inputClass}
               />
             </div>
+            {draft.kind === "Received" && (
+  <>
+    <div>
+      <label htmlFor="movement-supplier" className={labelClass}>
+        Supplier
+      </label>
+
+      <input
+        id="movement-supplier"
+        value={draft.supplier}
+        onChange={(event) =>
+          setDraft({ ...draft, supplier: event.target.value })
+        }
+        placeholder="e.g. Local lumber supplier"
+        className={inputClass}
+      />
+    </div>
+
+    <div>
+      <label htmlFor="movement-unit-cost" className={labelClass}>
+        Purchase cost per unit ($)
+      </label>
+
+      <input
+        id="movement-unit-cost"
+        type="number"
+        min="0"
+        step="0.01"
+        value={draft.purchaseUnitCost}
+        onChange={(event) =>
+          setDraft({
+            ...draft,
+            purchaseUnitCost: event.target.value,
+          })
+        }
+        placeholder="0.00"
+        className={inputClass}
+      />
+
+      <p className="mt-1 text-xs text-[#858779]">
+        Total purchase cost is calculated automatically.
+      </p>
+    </div>
+
+    <div>
+      <label htmlFor="movement-reference" className={labelClass}>
+        Invoice / Reference
+      </label>
+
+      <input
+        id="movement-reference"
+        value={draft.purchaseReference}
+        onChange={(event) =>
+          setDraft({
+            ...draft,
+            purchaseReference: event.target.value,
+          })
+        }
+        placeholder="e.g. INV-1042"
+        className={inputClass}
+      />
+    </div>
+  </>
+)}
           </div>
 
           {formError && (
@@ -470,7 +606,7 @@ export default function InventoryStockMovements({
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[760px] border-collapse text-left">
+          <table className="w-full min-w-[960px] border-collapse text-left"></table><table className="w-full min-w-[760px] border-collapse text-left">
             <thead>
               <tr className="bg-[#f4f3ed] text-xs uppercase tracking-wide text-[#696d62]">
                 <th className="px-5 py-3 font-semibold">Date</th>
@@ -479,6 +615,7 @@ export default function InventoryStockMovements({
                 <th className="px-5 py-3 font-semibold">Change</th>
                 <th className="px-5 py-3 font-semibold">Stock after</th>
                 <th className="px-5 py-3 font-semibold">Reason</th>
+                <th className="px-5 py-3 font-semibold">Purchase details</th>
               </tr>
             </thead>
 
@@ -516,8 +653,37 @@ export default function InventoryStockMovements({
                   </td>
 
                   <td className="max-w-xs px-5 py-4 text-sm text-[#696d62]">
-                    {movement.reason}
-                  </td>
+  {movement.reason}
+</td>
+
+<td className="px-5 py-4 text-sm text-[#696d62]">
+  {movement.supplier && (
+    <p>Supplier: {movement.supplier}</p>
+  )}
+
+  {typeof movement.purchaseUnitCost === "number" && (
+    <p className="mt-1">
+      Unit cost: {formatCurrency(movement.purchaseUnitCost)}
+    </p>
+  )}
+
+  {typeof movement.purchaseTotalCost === "number" && (
+    <p className="mt-1 font-medium text-[#292c27]">
+      Total: {formatCurrency(movement.purchaseTotalCost)}
+    </p>
+  )}
+
+  {movement.purchaseReference && (
+    <p className="mt-1 text-xs">
+      Reference: {movement.purchaseReference}
+    </p>
+  )}
+
+  {!movement.supplier &&
+    typeof movement.purchaseUnitCost !== "number" &&
+    typeof movement.purchaseTotalCost !== "number" &&
+    !movement.purchaseReference && <span>—</span>}
+</td>
                 </tr>
               ))}
             </tbody>

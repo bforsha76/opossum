@@ -2,6 +2,7 @@
   addRelationship,
   deleteRelationship,
   loadRelationships,
+  saveRelationships,
   migrateLegacyKnowledgeProjectRelationships,
   syncKnowledgeProjectRelationships,
 } from "../src/lib/relationshipStore";
@@ -324,6 +325,79 @@ test("Synchronization preserves other records' relationships", () => {
           relationship.target.recordId === "project-1"
       )
     );
+  } finally {
+    mock.restore();
+  }
+});
+test("Storage rejects invalid relationship directions without overwriting saved data", () => {
+  const mock = installMemoryStorage();
+
+  try {
+    const existing = addRelationship(
+      entity("knowledge", "knowledge-1"),
+      entity("projects", "project-1"),
+      "related_to"
+    );
+
+    const invalidRelationship = {
+      id: "invalid-direction-test",
+      source: entity("projects", "project-1"),
+      target: entity("projects", "project-2"),
+      relationshipType: "uses_material" as const,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    assert.throws(
+      () =>
+        saveRelationships([
+          ...loadRelationships(),
+          invalidRelationship,
+        ]),
+      /module direction is not allowed/
+    );
+
+    const saved = loadRelationships();
+
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].id, existing.id);
+  } finally {
+    mock.restore();
+  }
+});
+
+test("Storage rejects unsupported relationship types without overwriting saved data", () => {
+  const mock = installMemoryStorage();
+
+  try {
+    const existing = addRelationship(
+      entity("knowledge", "knowledge-1"),
+      entity("projects", "project-1"),
+      "related_to"
+    );
+
+    const invalidRelationship = {
+      id: "unsupported-type-test",
+      source: entity("knowledge", "knowledge-2"),
+      target: entity("projects", "project-2"),
+      relationshipType: "not_a_supported_type" as OpossumRelationshipType,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    assert.throws(
+      () =>
+        saveRelationships([
+          ...loadRelationships(),
+          invalidRelationship,
+        ]),
+      /Cannot save invalid Opossum relationships/
+    );
+
+    const saved = loadRelationships();
+
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].id, existing.id);
   } finally {
     mock.restore();
   }
