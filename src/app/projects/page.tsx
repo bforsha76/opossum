@@ -8,11 +8,23 @@ import {
 } from "@/lib/relationshipStore";
 
 import type { OpossumRelationship } from "@/types/relationships";
+type TaskPriority = "Urgent" | "High" | "Normal" | "Low";
+
 type Task = {
   id: string;
   title: string;
   completed: boolean;
+  priority: TaskPriority;
+  sequence: number;
 };
+function isTaskPriority(value: unknown): value is TaskPriority {
+  return (
+    value === "Urgent" ||
+    value === "High" ||
+    value === "Normal" ||
+    value === "Low"
+  );
+}
 
 type Project = {
   id: string;
@@ -35,23 +47,29 @@ const initialProjects: Project[] = [
     name: "Opossum CORE",
     description: "Build the foundation of the Opossum business ecosystem.",
     status: "Active",
-    tasks: [
-      {
-        id: "task-1",
-        title: "Create the Projects workspace",
-        completed: true,
-      },
-      {
-        id: "task-2",
-        title: "Build project and task management",
-        completed: false,
-      },
-      {
-        id: "task-3",
-        title: "Plan persistent business data storage",
-        completed: false,
-      },
-    ],
+   tasks: [
+  {
+    id: "task-1",
+    title: "Create the Projects workspace",
+    completed: true,
+    priority: "Normal",
+    sequence: 1,
+  },
+  {
+    id: "task-2",
+    title: "Build project and task management",
+    completed: false,
+    priority: "High",
+    sequence: 2,
+  },
+  {
+    id: "task-3",
+    title: "Plan persistent business data storage",
+    completed: false,
+    priority: "Normal",
+    sequence: 3,
+  },
+],
   },
   {
     id: "demo-2",
@@ -76,6 +94,11 @@ export default function ProjectsPage() {
     null
   );
   const [newTask, setNewTask] = useState("");
+  const [newTaskPriority, setNewTaskPriority] =
+  useState<TaskPriority>("Normal");
+
+const [taskSortMode, setTaskSortMode] =
+  useState<"sequence" | "priority">("sequence");
 
 useEffect(() => {
   // Load Projects.
@@ -83,7 +106,19 @@ useEffect(() => {
     const saved = localStorage.getItem(STORAGE_KEY);
 
     if (saved) {
-const parsedProjects = JSON.parse(saved) as Project[];
+const parsedProjects = (JSON.parse(saved) as Project[]).map((project) => ({
+  ...project,
+  tasks: (Array.isArray(project.tasks) ? project.tasks : []).map(
+    (task, index) => ({
+      ...task,
+      priority: isTaskPriority(task.priority) ? task.priority : "Normal",
+      sequence:
+        Number.isInteger(task.sequence) && task.sequence > 0
+          ? task.sequence
+          : index + 1,
+    })
+  ),
+}));
 
 Promise.resolve().then(() => {
   setProjects(parsedProjects);
@@ -223,28 +258,117 @@ Promise.resolve().then(() => {
     );
   }
 
-  function addTask(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+function addTask(event: React.FormEvent<HTMLFormElement>) {
+  event.preventDefault();
 
-    if (!newTask.trim() || !selectedProjectId) return;
+  if (!newTask.trim() || !selectedProjectId) return;
 
-    const task: Task = {
-      id: crypto.randomUUID(),
-      title: newTask.trim(),
-      completed: false,
-    };
+  const taskProject = projects.find(
+    (project) => project.id === selectedProjectId
+  );
 
-    setProjects((current) =>
-      current.map((project) =>
-        project.id === selectedProjectId
-          ? { ...project, tasks: [...project.tasks, task] }
-          : project
-      )
-    );
+  const existingTasks = taskProject?.tasks ?? [];
 
-    setNewTask("");
-  }
+  const nextSequence =
+    existingTasks.reduce(
+      (highest, existingTask, index) =>
+        Math.max(
+          highest,
+          Number.isInteger(existingTask.sequence) &&
+            existingTask.sequence > 0
+            ? existingTask.sequence
+            : index + 1
+        ),
+      0
+    ) + 1;
 
+ const newTaskItem: Task = {
+  id: crypto.randomUUID(),
+  title: newTask.trim(),
+  completed: false,
+  priority: newTaskPriority,
+  sequence: nextSequence,
+};
+
+  setProjects((current) =>
+    current.map((project) =>
+      project.id === selectedProjectId
+        ? {
+            ...project,
+            tasks: [...project.tasks, newTaskItem],
+          }
+        : project
+    )
+  );
+
+  setNewTask("");
+  setNewTaskPriority("Normal");
+}
+function changeTaskPriority(
+  projectId: string,
+  taskId: string,
+  priority: TaskPriority
+) {
+  setProjects((current) =>
+    current.map((project) =>
+      project.id === projectId
+        ? {
+            ...project,
+            tasks: project.tasks.map((task) =>
+              task.id === taskId
+                ? { ...task, priority }
+                : task
+            ),
+          }
+        : project
+    )
+  );
+}
+
+function moveTask(
+  projectId: string,
+  taskId: string,
+  direction: -1 | 1
+) {
+  setProjects((current) =>
+    current.map((project) => {
+      if (project.id !== projectId) {
+        return project;
+      }
+
+      const orderedTasks = [...project.tasks].sort(
+        (a, b) => a.sequence - b.sequence
+      );
+
+      const currentIndex = orderedTasks.findIndex(
+        (task) => task.id === taskId
+      );
+
+      const targetIndex = currentIndex + direction;
+
+      if (
+        currentIndex < 0 ||
+        targetIndex < 0 ||
+        targetIndex >= orderedTasks.length
+      ) {
+        return project;
+      }
+
+      [orderedTasks[currentIndex], orderedTasks[targetIndex]] = [
+        orderedTasks[targetIndex],
+        orderedTasks[currentIndex],
+      ];
+
+      return {
+        ...project,
+        tasks: orderedTasks.map((task, index) => ({
+          ...task,
+          sequence: index + 1,
+        })),
+      };
+    })
+  );
+}
   function toggleTask(projectId: string, taskId: string) {
     setProjects((current) =>
       current.map((project) =>
@@ -265,6 +389,27 @@ Promise.resolve().then(() => {
   const selectedProject = projects.find(
     (project) => project.id === selectedProjectId
   );
+  const taskPriorityRank: Record<TaskPriority, number> = {
+  Urgent: 0,
+  High: 1,
+  Normal: 2,
+  Low: 3,
+};
+
+const visibleTasks = selectedProject
+  ? [...selectedProject.tasks].sort((a, b) => {
+      if (taskSortMode === "priority") {
+        return (
+          taskPriorityRank[a.priority] -
+            taskPriorityRank[b.priority] ||
+          Number(a.completed) - Number(b.completed) ||
+          a.sequence - b.sequence
+        );
+      }
+
+      return a.sequence - b.sequence;
+    })
+  : [];
 
   const activeCount = projects.filter(
     (project) => project.status === "Active"
@@ -518,62 +663,154 @@ const relatedKnowledge = knowledgeRecords.filter((record) =>
                   </select>
                 </label>
 
-                <div className="mt-7">
-                  <h3 className="font-semibold">Tasks</h3>
+               <div className="mt-7">
+  <div className="flex flex-wrap items-center justify-between gap-3">
+    <h3 className="font-semibold">Tasks</h3>
 
-                  {selectedProject.tasks.length === 0 ? (
-                    <p className="mt-3 text-sm text-[#73776d]">
-                      No tasks yet. Add the first task below.
-                    </p>
-                  ) : (
-                    <div className="mt-3 space-y-3">
-                      {selectedProject.tasks.map((task) => (
-                        <label
-                          key={task.id}
-                          className="flex cursor-pointer items-start gap-3 rounded-xl bg-[#f7f7f3] p-3"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={task.completed}
-                            onChange={() =>
-                              toggleTask(selectedProject.id, task.id)
-                            }
-                            className="mt-1 accent-[#52644b]"
-                          />
+    <label className="flex items-center gap-2 text-xs font-medium text-[#73776d]">
+      Sort by
+      <select
+        value={taskSortMode}
+        onChange={(event) =>
+          setTaskSortMode(
+            event.target.value as "sequence" | "priority"
+          )
+        }
+        className="rounded-lg border border-[#deded4] bg-white px-3 py-2 text-sm text-[#292c27] outline-none focus:border-[#798568]"
+      >
+        <option value="sequence">Sequence</option>
+        <option value="priority">Priority</option>
+      </select>
+    </label>
+  </div>
 
-                          <span
-                            className={`text-sm ${
-                              task.completed
-                                ? "text-[#898b82] line-through"
-                                : "text-[#292c27]"
-                            }`}
-                          >
-                            {task.title}
-                          </span>
-                        </label>
-                      ))}
-                    </div>
-                  )}
-                </div>
+  {selectedProject.tasks.length === 0 ? (
+    <p className="mt-3 text-sm text-[#73776d]">
+      No tasks yet. Add the first task below.
+    </p>
+  ) : (
+    <div className="mt-3 space-y-3">
+      {visibleTasks.map((task, index) => (
+        <div
+          key={task.id}
+          className="rounded-xl bg-[#f7f7f3] p-3"
+        >
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-3">
+              <input
+                type="checkbox"
+                checked={task.completed}
+                onChange={() =>
+                  toggleTask(selectedProject.id, task.id)
+                }
+                className="mt-1 accent-[#52644b]"
+              />
 
-                <form onSubmit={addTask} className="mt-5">
-                  <label className="block text-sm font-medium">
-                    Add a task
-                    <input
-                      value={newTask}
-                      onChange={(event) => setNewTask(event.target.value)}
-                      placeholder="What needs to get done?"
-                      className="mt-2 w-full rounded-xl border border-[#deded4] px-4 py-3 outline-none focus:border-[#798568]"
-                    />
-                  </label>
+              <span
+                className={`text-sm ${
+                  task.completed
+                    ? "text-[#898b82] line-through"
+                    : "text-[#292c27]"
+                }`}
+              >
+                {task.title}
+              </span>
+            </label>
 
-                  <button
-                    type="submit"
-                    className="mt-3 w-full rounded-xl border border-[#bfc5b5] px-4 py-3 text-sm font-medium hover:bg-[#f5f6f0]"
-                  >
-                    + Add Task
-                  </button>
-                </form>
+            <label className="flex items-center gap-2 text-xs font-medium text-[#73776d]">
+              Priority
+              <select
+                value={task.priority}
+                onChange={(event) =>
+                  changeTaskPriority(
+                    selectedProject.id,
+                    task.id,
+                    event.target.value as TaskPriority
+                  )
+                }
+                className="rounded-lg border border-[#deded4] bg-white px-2 py-1.5 text-sm text-[#292c27] outline-none focus:border-[#798568]"
+              >
+                <option value="Urgent">Urgent</option>
+                <option value="High">High</option>
+                <option value="Normal">Normal</option>
+                <option value="Low">Low</option>
+              </select>
+            </label>
+
+            {taskSortMode === "sequence" && (
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-[#73776d]">
+                  #{task.sequence}
+                </span>
+
+                <button
+                  type="button"
+                  aria-label={`Move ${task.title} up`}
+                  title="Move up"
+                  disabled={index === 0}
+                  onClick={() =>
+                    moveTask(selectedProject.id, task.id, -1)
+                  }
+                  className="rounded-lg border border-[#deded4] px-2 py-1 text-sm hover:bg-white disabled:cursor-not-allowed disabled:opacity-30"
+                >
+                  ↑
+                </button>
+
+                <button
+                  type="button"
+                  aria-label={`Move ${task.title} down`}
+                  title="Move down"
+                  disabled={index === visibleTasks.length - 1}
+                  onClick={() =>
+                    moveTask(selectedProject.id, task.id, 1)
+                  }
+                  className="rounded-lg border border-[#deded4] px-2 py-1 text-sm hover:bg-white disabled:cursor-not-allowed disabled:opacity-30"
+                >
+                  ↓
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      ))}
+    </div>
+  )}
+</div>
+
+<form onSubmit={addTask} className="mt-5">
+  <label className="block text-sm font-medium">
+    Add a task
+    <input
+      value={newTask}
+      onChange={(event) => setNewTask(event.target.value)}
+      placeholder="What needs to get done?"
+      className="mt-2 w-full rounded-xl border border-[#deded4] px-4 py-3 outline-none focus:border-[#798568]"
+    />
+  </label>
+
+  <label className="mt-3 block text-sm font-medium">
+    Initial priority
+    <select
+      value={newTaskPriority}
+      onChange={(event) =>
+        setNewTaskPriority(event.target.value as TaskPriority)
+      }
+      className="mt-2 w-full rounded-xl border border-[#deded4] bg-white px-4 py-3 outline-none focus:border-[#798568]"
+    >
+      <option value="Urgent">Urgent</option>
+      <option value="High">High</option>
+      <option value="Normal">Normal</option>
+      <option value="Low">Low</option>
+    </select>
+  </label>
+
+  <button
+    type="submit"
+    className="mt-3 w-full rounded-xl border border-[#bfc5b5] px-4 py-3 text-sm font-medium hover:bg-[#f5f6f0]"
+  >
+    + Add Task
+  </button>
+</form>
               </>
             )}
           </section>
