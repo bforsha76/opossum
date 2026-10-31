@@ -1,5 +1,15 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
 import OpossumBrand from "@/components/OpossumBrand";
 import AICommandCenter from "@/components/AICommandCenter";
+interface RecentActivityEntry {
+  id: string;
+  module_key: string | null;
+  action: string;
+  actor_user_id: string | null;
+  created_at: string;
+}
 const modules = [
   {
     name: "Projects",
@@ -46,6 +56,33 @@ const modules = [
 ];
 
 export default function Home() {
+  const [recentActivity, setRecentActivity] = useState<RecentActivityEntry[]>([]);
+  const [activityLoading, setActivityLoading] = useState(true);
+
+  useEffect(() => {
+    async function loadRecentActivity() {
+      try {
+        const response = await fetch("/api/activity?limit=5");
+
+        if (!response.ok) {
+          throw new Error("Unable to load recent activity.");
+        }
+
+        const data = await response.json();
+
+        if (data.success) {
+          setRecentActivity(data.entries);
+        }
+      } catch (error) {
+        console.error("Recent activity loading failed:", error);
+      } finally {
+        setActivityLoading(false);
+      }
+    }
+
+    void loadRecentActivity();
+  }, []);
+
   return (
     <main className="min-h-screen bg-[#f5f4ef] text-[#242820]">
       <aside className="fixed inset-y-0 left-0 hidden w-64 border-r border-[#deded3] bg-[#eeeee6] p-6 lg:flex lg:flex-col">
@@ -187,17 +224,59 @@ export default function Home() {
 
 <AICommandCenter />
 
-          <section id="activity" className="mb-8">
-            <div className="rounded-2xl border border-[#deded3] bg-white/70 p-6">
-              <h2 className="text-lg font-semibold">Activity & oversight</h2>
-              <p className="mt-2 text-sm leading-6 text-[#777c70]">
-                As capabilities are implemented, this area will provide
-                visibility into workflow runs, approval requests, and recorded
-                actions. No automated business actions are enabled in this
-                prototype.
+<section id="activity" className="mb-8">
+  <div className="rounded-2xl border border-[#deded3] bg-white/70 p-6">
+    <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h2 className="text-lg font-semibold">Recent Activity</h2>
+        <p className="mt-1 text-sm text-[#777c70]">
+          Your latest business operations and recorded changes.
+        </p>
+      </div>
+
+      <a
+        href="/activity"
+        className="rounded-xl border border-[#deded3] bg-white px-4 py-2 text-sm font-medium text-[#647251] transition hover:bg-[#f0f1e9]"
+      >
+        View all activity →
+      </a>
+    </div>
+
+    {activityLoading ? (
+      <p className="py-6 text-center text-sm text-[#777c70]">
+        Loading recent activity...
+      </p>
+    ) : recentActivity.length === 0 ? (
+      <p className="py-6 text-center text-sm text-[#777c70]">
+        No recent activity recorded.
+      </p>
+    ) : (
+      <div className="divide-y divide-[#e8e8df]">
+        {recentActivity.map((entry) => (
+          <div
+            key={entry.id}
+            className="flex flex-wrap items-center justify-between gap-3 py-4"
+          >
+            <div>
+              <p className="text-sm font-semibold">
+                {entry.action
+                  .replaceAll(".", " ")
+                  .replace(/\b\w/g, (letter) => letter.toUpperCase())}
+              </p>
+              <p className="mt-1 text-xs text-[#777c70]">
+                {entry.module_key ?? "System"}
               </p>
             </div>
-          </section>
+
+            <time className="text-xs text-[#85897c]">
+              {new Date(entry.created_at).toLocaleString()}
+            </time>
+          </div>
+        ))}
+      </div>
+    )}
+  </div>
+</section>
 
           <footer className="border-t border-[#deded3] py-6 text-xs text-[#85897c]">
             OPOSSUM CORE · Modular by design · Built to grow
