@@ -2,8 +2,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
+import nextEnv from "@next/env";
+
+const { loadEnvConfig } = nextEnv;
+
+loadEnvConfig(process.cwd());
 
 const { Pool } = pg;
+
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -118,7 +124,13 @@ async function runMigrations() {
 
 runMigrations()
   .catch((error) => {
-    console.error("Migration failed:", error.message);
+console.error("Migration failed:", {
+  message: error.message,
+  code: error.code,
+  position: error.position,
+  detail: error.detail,
+  where: error.where,
+});
     process.exitCode = 1;
   })
   .finally(async () => {
