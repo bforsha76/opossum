@@ -122,6 +122,12 @@ export function saveRelationships(
       "Relationships can only be saved in the browser."
     );
   }
+if (!relationships.every(isOpossumRelationship)) {
+  throw new Error(
+    "Cannot save invalid Opossum relationships."
+  );
+}
+
 const invalidRelationship = relationships.find(
   (relationship) =>
     !isRelationshipAllowed(
@@ -139,11 +145,6 @@ if (invalidRelationship) {
       "the module direction is not allowed."
   );
 }
-  if (!relationships.every(isOpossumRelationship)) {
-    throw new Error(
-      "Cannot save invalid Opossum relationships."
-    );
-  }
 
   window.localStorage.setItem(
     STORAGE_KEY,
@@ -178,17 +179,20 @@ export function addRelationship(
   if (!isEntityReference(source) || !isEntityReference(target)) {
     throw new Error("The source or target reference is invalid.");
   }
-  if (!isRelationshipAllowed(source, target, relationshipType)) {
-  throw new Error(
-    `Relationship "${relationshipType}" is not allowed from "${source.module}" to "${target.module}".`
-  );
-}
 
   if (!isOpossumRelationshipType(relationshipType)) {
     throw new Error(
       "Unsupported relationship type. Choose a type from the Opossum catalog."
     );
   }
+
+  if (!isRelationshipAllowed(source, target, relationshipType)) {
+  throw new Error(
+    `Relationship "${relationshipType}" is not allowed from "${source.module}" to "${target.module}".`
+  );
+}
+
+
 
   if (
     source.module === target.module &&
