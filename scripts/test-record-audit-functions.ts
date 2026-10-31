@@ -1,4 +1,5 @@
 import { loadEnvConfig } from "@next/env";
+import { randomUUID } from "node:crypto";
 
 async function runTest(): Promise<void> {
   // Load environment variables before importing database modules.
@@ -16,6 +17,9 @@ async function runTest(): Promise<void> {
   const workspaceId = "5f1aa8d6-b11a-48f9-a540-608f74e65a49";
   const actorUserId = "2257ee27-02cb-4c45-8b1c-bee66691f197";
 
+  // This UUID is deliberately not associated with an existing user.
+  const invalidUserId = randomUUID();
+
   let recordId: string | null = null;
 
   function assert(condition: boolean, message: string): void {
@@ -24,6 +28,21 @@ async function runTest(): Promise<void> {
     }
 
     console.log(`PASS: ${message}`);
+  }
+
+  async function expectFailure(
+    operation: () => Promise<unknown>,
+    message: string
+  ): Promise<void> {
+    let failed = false;
+
+    try {
+      await operation();
+    } catch {
+      failed = true;
+    }
+
+    assert(failed, message);
   }
 
   try {
@@ -41,7 +60,44 @@ async function runTest(): Promise<void> {
 
     console.log(`PASS: Created test record: ${recordId}`);
 
-    // 2. Archive using the actual Opossum function.
+    // 2. Verify archive rolls back if its audit insert fails.
+    await expectFailure(
+      () => archiveRecord(workspaceId, recordId!, invalidUserId),
+      "Archive operation failed when its audit insert was rejected."
+    );
+
+    const archiveRollbackRecord = await db.query(
+      `
+        SELECT lifecycle_status
+        FROM opossum_records
+        WHERE workspace_id = $1
+          AND id = $2
+      `,
+      [workspaceId, recordId]
+    );
+
+    assert(
+      archiveRollbackRecord.rows[0]?.lifecycle_status === "active",
+      "Archive failure left the record active."
+    );
+
+    const failedArchiveAudit = await db.query(
+      `
+        SELECT COUNT(*)::int AS count
+        FROM opossum_audit_log
+        WHERE workspace_id = $1
+          AND record_id = $2
+          AND action = 'record.archived'
+      `,
+      [workspaceId, recordId]
+    );
+
+    assert(
+      failedArchiveAudit.rows[0].count === 0,
+      "Failed archive created no audit entry."
+    );
+
+    // 3. Archive successfully using the actual Opossum function.
     const archived = await archiveRecord(
       workspaceId,
       recordId,
@@ -53,7 +109,7 @@ async function runTest(): Promise<void> {
       "Archived record using archiveRecord()."
     );
 
-    // 3. Verify archive audit entry.
+    // 4. Verify archive audit entry.
     const archiveAudit = await db.query(
       `
         SELECT *
@@ -81,7 +137,44 @@ async function runTest(): Promise<void> {
       "Archive audit identifies the acting user."
     );
 
-    // 4. Restore using the actual Opossum function.
+    // 5. Verify restore rolls back if its audit insert fails.
+    await expectFailure(
+      () => restoreRecord(workspaceId, recordId!, invalidUserId),
+      "Restore operation failed when its audit insert was rejected."
+    );
+
+    const restoreRollbackRecord = await db.query(
+      `
+        SELECT lifecycle_status
+        FROM opossum_records
+        WHERE workspace_id = $1
+          AND id = $2
+      `,
+      [workspaceId, recordId]
+    );
+
+    assert(
+      restoreRollbackRecord.rows[0]?.lifecycle_status === "archived",
+      "Restore failure left the record archived."
+    );
+
+    const failedRestoreAudit = await db.query(
+      `
+        SELECT COUNT(*)::int AS count
+        FROM opossum_audit_log
+        WHERE workspace_id = $1
+          AND record_id = $2
+          AND action = 'record.restored'
+      `,
+      [workspaceId, recordId]
+    );
+
+    assert(
+      failedRestoreAudit.rows[0].count === 0,
+      "Failed restore created no audit entry."
+    );
+
+    // 6. Restore successfully using the actual Opossum function.
     const restored = await restoreRecord(
       workspaceId,
       recordId,
@@ -93,7 +186,7 @@ async function runTest(): Promise<void> {
       "Restored record using restoreRecord()."
     );
 
-    // 5. Verify restore audit entry.
+    // 7. Verify restore audit entry.
     const restoreAudit = await db.query(
       `
         SELECT *
@@ -121,7 +214,7 @@ async function runTest(): Promise<void> {
       "Restore audit identifies the acting user."
     );
 
-    // 6. Archive again and permanently delete.
+    // 8. Archive again and permanently delete.
     const archivedAgain = await archiveRecord(
       workspaceId,
       recordId,
