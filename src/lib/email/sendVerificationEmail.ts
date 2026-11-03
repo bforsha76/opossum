@@ -1,5 +1,5 @@
 import "server-only";
-import { EMAIL_FROM, resend } from "./resend";
+import { EMAIL_FROM, getResendClient } from "./resend";
 
 type VerificationEmailOptions = {
   email: string;
@@ -19,7 +19,7 @@ export async function sendVerificationEmail({
   const verificationUrl = new URL("/verify-email", appUrl);
   verificationUrl.searchParams.set("token", verificationToken);
 
-  const { data, error } = await resend.emails.send({
+  const { data, error } = await getResendClient().emails.send({
     from: `Opossum CORE <${EMAIL_FROM}>`,
     to: email,
     subject: "Verify your Opossum CORE account",

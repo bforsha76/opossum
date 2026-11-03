@@ -8,7 +8,7 @@ const SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
 
 const COOKIE_OPTIONS = {
   httpOnly: true,
-  secure: process.env.NODE_ENV === "production",
+  secure: process.env.APP_URL?.startsWith("https://") ?? false,
   sameSite: "lax" as const,
   path: "/",
   maxAge: SESSION_MAX_AGE_SECONDS,

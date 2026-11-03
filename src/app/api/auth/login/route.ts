@@ -24,7 +24,16 @@ function authResponse(
 export async function POST(request: NextRequest) {
   const origin = request.headers.get("origin");
 
-  if (!origin || origin !== new URL(request.url).origin) {
+  const configuredAppUrl = process.env.APP_URL;
+  if (!configuredAppUrl) {
+    return authResponse(
+      { error: "Application URL is not configured." },
+      500
+    );
+  }
+  const expectedOrigin = new URL(configuredAppUrl).origin;
+
+  if (!origin || origin !== expectedOrigin) {
        return authResponse(
       { error: "Forbidden request origin." },
       403
