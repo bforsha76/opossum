@@ -10,12 +10,15 @@
     "test": "tsx --test tests/relationships.test.ts"
   },
   "dependencies": {
+    "argon2": "^0.45.1",
     "dotenv": "^18.0.9",
     "next": "^16.4.3",
     "openai": "^7.45.1",
     "pg": "^8.23.1",
     "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "react-dom": "19.3.0",
+    "resend": "^6.37.0",
+    "server-only": "^0.0.1"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "^4",
@@ -28,5 +31,8 @@
     "tailwindcss": "^4",
     "tsx": "^4.23.15",
     "typescript": "^5"
+  },
+  "allowScripts": {
+    "argon2@0.45.1": true
   }
 }

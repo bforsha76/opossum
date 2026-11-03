@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 interface AuditEntry {
@@ -48,10 +49,7 @@ const [loading, setLoading] = useState(true);
 const [error, setError] = useState("");
 
 const loadActivity = useCallback(async () => {
-setLoading(true);
-setError("");
-
-try {
+  try {
   const params = new URLSearchParams({ limit: "50" });
 
   if (moduleFilter !== "all") {
@@ -64,7 +62,7 @@ try {
 
   const response = await fetch(`/api/activity?${params.toString()}`);
   const data: ActivityResponse = await response.json();
-
+setError("");
   if (!response.ok || !data.success) {
     throw new Error(data.error ?? "Unable to load activity.");
   }
@@ -83,7 +81,11 @@ try {
 }, [moduleFilter, actionFilter]);
 
 useEffect(() => {
-void loadActivity();
+  const timer = window.setTimeout(() => {
+    void loadActivity();
+  }, 0);
+
+  return () => window.clearTimeout(timer);
 }, [loadActivity]);
 
 const modules = Array.from(
@@ -94,16 +96,22 @@ const actions = Array.from(
 new Set(entries.map((entry) => entry.action))
 );
 
-return ( <main className="min-h-screen bg-[#f5f5ef] text-[#30372d]"> <div className="mx-auto max-w-6xl px-6 py-10"> <header className="mb-10 flex flex-wrap items-center justify-between gap-4"> <div> <a
-           href="/"
-           className="text-sm font-semibold tracking-widest text-[#647251]"
-         >
-OPOSSUM CORE </a>
+return (
+  <main className="min-h-screen bg-[#f5f5ef] text-[#30372d]">
+    <div className="mx-auto max-w-6xl px-6 py-10">
+      <header className="mb-10 flex flex-wrap items-center justify-between gap-4">
+        <div>
+         <Link
+  href="/"
+  className="text-sm font-semibold tracking-widest text-[#647251]"
+>
+  OPOSSUM CORE
+</Link>
 
-```
-        <h1 className="mt-3 text-3xl font-semibold tracking-tight">
-          Activity Center
-        </h1>
+          <h1 className="mt-3 text-3xl font-semibold tracking-tight">
+            Activity Center
+          </h1>
+
 
         <p className="mt-2 text-sm text-[#777c70]">
           Business activity, record history, and operational oversight.

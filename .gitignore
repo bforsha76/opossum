@@ -39,3 +39,8 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+scripts/setup-owner-password.cjs
+database/archive/003_notifications.sql.backup
+rclibdb.ts.backup.txt
+src/components/CoreDashboard.backup.tsx.txt

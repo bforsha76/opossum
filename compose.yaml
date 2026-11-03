@@ -1,0 +1,26 @@
+services:
+  opossum-core:
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+    container_name: opossum-core
+
+    restart: unless-stopped
+
+    ports:
+      - "3000:3000"
+
+    env_file:
+      - .env.production.local
+
+    environment:
+      NODE_ENV: production
+      HOSTNAME: 0.0.0.0
+      PORT: "3000"
+
+    mem_limit: 768m
+    mem_reservation: 256m
+
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
