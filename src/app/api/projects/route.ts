@@ -270,3 +270,210 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+export async function PATCH(request: NextRequest) {
+  try {
+    // 1. Authenticate the user.
+    const token = await getSessionCookie();
+
+    if (!token) {
+      return NextResponse.json(
+        { error: "Authentication required." },
+        { status: 401 }
+      );
+    }
+
+    const session = await validateSession(token);
+
+    if (!session) {
+      return NextResponse.json(
+        { error: "Authentication required." },
+        { status: 401 }
+      );
+    }
+
+    // 2. Read the request body.
+    let body: unknown;
+
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(
+        { error: "Invalid JSON request." },
+        { status: 400 }
+      );
+    }
+
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return NextResponse.json(
+        { error: "Invalid project information." },
+        { status: 400 }
+      );
+    }
+
+    const input = body as Record<string, unknown>;
+
+    const { workspaceId, projectId, name, description, status, priority } =
+      input;
+
+    const uuidPattern =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+    if (
+      typeof workspaceId !== "string" ||
+      !uuidPattern.test(workspaceId) ||
+      typeof projectId !== "string" ||
+      !uuidPattern.test(projectId)
+    ) {
+      return NextResponse.json(
+        { error: "Valid workspace and project IDs are required." },
+        { status: 400 }
+      );
+    }
+
+    // 3. Validate editable fields.
+    if (
+      typeof name !== "string" ||
+      !name.trim() ||
+      name.trim().length > 200
+    ) {
+      return NextResponse.json(
+        { error: "Project name must contain 1-200 characters." },
+        { status: 400 }
+      );
+    }
+
+    if (
+      description !== null &&
+      description !== undefined &&
+      typeof description !== "string"
+    ) {
+      return NextResponse.json(
+        { error: "Invalid project description." },
+        { status: 400 }
+      );
+    }
+
+    const allowedStatuses = [
+      "planning",
+      "active",
+      "on_hold",
+      "completed",
+      "cancelled",
+    ];
+
+    const allowedPriorities = [
+      "low",
+      "normal",
+      "high",
+      "urgent",
+    ];
+
+    if (
+      typeof status !== "string" ||
+      !allowedStatuses.includes(status)
+    ) {
+      return NextResponse.json(
+        { error: "Invalid project status." },
+        { status: 400 }
+      );
+    }
+
+    if (
+      typeof priority !== "string" ||
+      !allowedPriorities.includes(priority)
+    ) {
+      return NextResponse.json(
+        { error: "Invalid project priority." },
+        { status: 400 }
+      );
+    }
+
+    // 4. Verify workspace access and editing permissions.
+    const access = await getWorkspaceAccess(
+      session.user.id,
+      workspaceId
+    );
+
+    if (!access) {
+      return NextResponse.json(
+        { error: "Workspace access denied." },
+        { status: 403 }
+      );
+    }
+
+    const canEdit = await hasWorkspaceRole(
+      session.user.id,
+      workspaceId,
+      ["owner", "admin"]
+    );
+
+    if (!canEdit) {
+      return NextResponse.json(
+        { error: "Insufficient permissions to edit projects." },
+        { status: 403 }
+      );
+    }
+
+    // 5. Update only an active project in the selected workspace.
+    const result = await db.query(
+      `
+      UPDATE projects AS p
+      SET
+        name = $3,
+        description = $4,
+        status = $5,
+        priority = $6,
+        updated_at = NOW()
+      FROM opossum_records AS r
+      WHERE p.workspace_id = $1
+        AND p.record_id = $2
+        AND r.workspace_id = p.workspace_id
+        AND r.id = p.record_id
+        AND r.lifecycle_status = 'active'
+      RETURNING
+        p.record_id AS id,
+        p.reference_number,
+        p.name,
+        p.description,
+        p.status,
+        p.priority,
+        p.owner_user_id,
+        p.created_at,
+        p.updated_at,
+        r.lifecycle_status
+      `,
+      [
+        workspaceId,
+        projectId,
+        name.trim(),
+        typeof description === "string"
+          ? description.trim()
+          : null,
+        status,
+        priority,
+      ]
+    );
+
+    if (result.rowCount === 0) {
+      return NextResponse.json(
+        { error: "Active project not found in this workspace." },
+        { status: 404 }
+      );
+    }
+
+    return NextResponse.json({
+      message: "Project updated successfully.",
+      project: result.rows[0],
+    });
+  } catch (error) {
+    console.error(
+      "Opossum project update error:",
+      error instanceof Error ? error.message : "Unknown error"
+    );
+
+    return NextResponse.json(
+      { error: "Unable to update project." },
+      { status: 500 }
+    );
+  }
+}

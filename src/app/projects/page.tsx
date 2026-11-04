@@ -33,6 +33,18 @@ type Project = {
   status: "Planning" | "Active" | "On Hold" | "Completed";
   tasks: Task[];
 };
+type DatabaseProject = {
+  id: string;
+  reference_number: string;
+  name: string;
+  description: string | null;
+  status: "planning" | "active" | "on_hold" | "completed" | "cancelled";
+  priority: string;
+  lifecycle_status: string;
+  owner_user_id: string;
+  created_at: string;
+  updated_at: string;
+};
 type RelatedKnowledge = {
   id: string;
   title: string;
@@ -82,14 +94,94 @@ const initialProjects: Project[] = [
 
 export default function ProjectsPage() {
   const [projects, setProjects] = useState<Project[]>([]);
-  const [knowledgeRecords, setKnowledgeRecords] = useState<RelatedKnowledge[]>([]);
+  const [databaseProjects, setDatabaseProjects] = useState<DatabaseProject[]>([]);
+const [databaseProjectsLoading, setDatabaseProjectsLoading] = useState(false);
+const [databaseProjectsError, setDatabaseProjectsError] = useState<string | null>(null);
+const [selectedDatabaseProjectId, setSelectedDatabaseProjectId] =
+  useState<string | null>(null);
+ const [editingDatabaseProject, setEditingDatabaseProject] =
+  useState(false);
+
+const [editProjectName, setEditProjectName] = useState("");
+const [editProjectDescription, setEditProjectDescription] = useState("");
+
+const [editProjectStatus, setEditProjectStatus] =
+  useState<DatabaseProject["status"]>("planning");
+
+const [editProjectPriority, setEditProjectPriority] =
+  useState("normal");
+
+const [savingDatabaseProject, setSavingDatabaseProject] =
+  useState(false);
+
+const [editDatabaseProjectError, setEditDatabaseProjectError] =
+  useState<string | null>(null); 
+const selectedDatabaseProject =
+  databaseProjects.find(
+    (project) => project.id === selectedDatabaseProjectId
+  ) ?? null;
+useEffect(() => {
+  const controller = new AbortController();
+
+  async function loadDatabaseProjects() {
+    setDatabaseProjectsLoading(true);
+    setDatabaseProjectsError(null);
+
+    try {
+      const workspaceId = "5f1aa8d6-b11a-48f9-a540-608f74e65a49";
+
+      const response = await fetch(
+        `/api/projects?workspaceId=${workspaceId}`,
+        {
+          credentials: "same-origin",
+          cache: "no-store",
+          signal: controller.signal,
+        }
+      );
+
+      if (!response.ok) {
+        throw new Error(
+          `Unable to load database projects (HTTP ${response.status}).`
+        );
+      }
+
+      const data: {
+        projects: DatabaseProject[];
+      } = await response.json();
+
+      if (!Array.isArray(data.projects)) {
+        throw new Error("Invalid projects response.");
+      }
+
+      setDatabaseProjects(data.projects);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+
+      setDatabaseProjectsError(
+        error instanceof Error
+          ? error.message
+          : "Unable to load database projects."
+      );
+    } finally {
+      if (!controller.signal.aborted) {
+        setDatabaseProjectsLoading(false);
+      }
+    }
+  }
+
+  void loadDatabaseProjects();
+
+  return () => controller.abort();
+}, []);
+const [knowledgeRecords, setKnowledgeRecords] = useState<RelatedKnowledge[]>([]);
   const [relationships, setRelationships] = useState<OpossumRelationship[]>([]);
   const [loaded, setLoaded] = useState(false);
 
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [showForm, setShowForm] = useState(false);
-
+const [creatingProject, setCreatingProject] = useState(false);
+const [createProjectError, setCreateProjectError] = useState<string | null>(null);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(
     null
   );
@@ -230,25 +322,62 @@ Promise.resolve().then(() => {
     }
   }, [projects, loaded]);
 
-  function createProject(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+async function createProject(event: React.FormEvent<HTMLFormElement>) {
+  event.preventDefault();
 
-    if (!name.trim()) return;
+  if (!name.trim() || creatingProject) return;
 
-    const project: Project = {
-      id: crypto.randomUUID(),
-      name: name.trim(),
-      description: description.trim(),
-      status: "Planning",
-      tasks: [],
-    };
+  setCreatingProject(true);
+  setCreateProjectError(null);
 
-    setProjects((current) => [project, ...current]);
+  try {
+    const workspaceId = "5f1aa8d6-b11a-48f9-a540-608f74e65a49";
+
+    const response = await fetch("/api/projects", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        workspaceId,
+        name: name.trim(),
+        description: description.trim(),
+      }),
+    });
+
+    const data: {
+      message?: string;
+      error?: string;
+      project?: DatabaseProject;
+    } = await response.json();
+
+    if (!response.ok || !data.project) {
+      throw new Error(data.error || "Unable to create project.");
+    }
+
+    // Add the new database project to the database-only list.
+    setDatabaseProjects((current) => [
+      data.project!,
+      ...current.filter((project) => project.id !== data.project!.id),
+    ]);
+
     setName("");
     setDescription("");
     setShowForm(false);
-    setSelectedProjectId(project.id);
+
+    // Do not add this project to the browser-storage array.
+    // Database projects will eventually have their own detail editor.
+  } catch (error) {
+    setCreateProjectError(
+      error instanceof Error
+        ? error.message
+        : "Unable to create project."
+    );
+  } finally {
+    setCreatingProject(false);
   }
+}
 
   function changeStatus(projectId: string, status: Project["status"]) {
     setProjects((current) =>
@@ -420,7 +549,7 @@ const visibleTasks = selectedProject
   ).length;
 
   return (
-    <main className="min-h-screen bg-[#f6f5f0] px-6 py-10 text-[#292c27] sm:px-10">
+    <main className="min-h-screen bg-[#E2E8F0] px-6 py-10 text-[#292c27] sm:px-10">
       <div className="mx-auto max-w-6xl">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-[#deded4] pb-6">
           <div>
@@ -431,7 +560,7 @@ const visibleTasks = selectedProject
               ← Back to CORE
             </Link>
 
-            <p className="mt-5 text-xs font-semibold uppercase tracking-[0.24em] text-[#798568]">
+            <p className="mt-5 text-xs font-semibold uppercase tracking-[0.24em] text-[#527496]">
               OPOSSUM CORE / MODULE 01
             </p>
 
@@ -446,7 +575,7 @@ const visibleTasks = selectedProject
 
           <button
             onClick={() => setShowForm(!showForm)}
-            className="rounded-xl bg-[#354332] px-5 py-3 text-sm font-medium text-white hover:bg-[#465744]"
+            className="rounded-xl bg-[#334E68] px-5 py-3 text-sm font-medium text-white hover:bg-[#465744]"
           >
             + New Project
           </button>
@@ -483,7 +612,7 @@ const visibleTasks = selectedProject
                 value={name}
                 onChange={(event) => setName(event.target.value)}
                 placeholder="Enter a project name"
-                className="mt-2 w-full rounded-xl border border-[#deded4] px-4 py-3 outline-none focus:border-[#798568]"
+                className="mt-2 w-full rounded-xl border border-[#deded4] px-4 py-3 outline-none focus:border-[#527496]"
               />
             </label>
 
@@ -494,17 +623,25 @@ const visibleTasks = selectedProject
                 onChange={(event) => setDescription(event.target.value)}
                 placeholder="What is this project about?"
                 rows={3}
-                className="mt-2 w-full rounded-xl border border-[#deded4] px-4 py-3 outline-none focus:border-[#798568]"
+                className="mt-2 w-full rounded-xl border border-[#deded4] px-4 py-3 outline-none focus:border-[#527496]"
               />
             </label>
-
+{createProjectError && (
+  <p
+    role="alert"
+    className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+  >
+    {createProjectError}
+  </p>
+)}
             <div className="mt-5 flex gap-3">
-              <button
-                type="submit"
-                className="rounded-xl bg-[#354332] px-5 py-3 text-sm font-medium text-white"
-              >
-                Create Project
-              </button>
+             <button
+  type="submit"
+  disabled={creatingProject}
+  className="rounded-xl bg-[#334E68] px-5 py-3 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
+>
+  {creatingProject ? "Creating Project..." : "Create Project"}
+</button>
 
               <button
                 type="button"
@@ -516,7 +653,372 @@ const visibleTasks = selectedProject
             </div>
           </form>
         )}
+        {/* Selected PostgreSQL project details */}
+{selectedDatabaseProject && (
+  <section className="mb-6 rounded-2xl border border-[#e3e2d9] bg-white p-5 sm:p-6">
+    <div className="mb-5 flex flex-wrap items-start justify-between gap-4">
+      <div>
+        <p className="text-xs font-semibold uppercase tracking-wider text-[#527496]">
+          {selectedDatabaseProject.reference_number}
+        </p>
 
+        <h2 className="mt-2 text-xl font-semibold">
+          {selectedDatabaseProject.name}
+        </h2>
+
+        <p className="mt-2 text-sm text-[#73776d]">
+          {selectedDatabaseProject.description || "No description provided."}
+        </p>
+      </div>
+
+     <div className="flex items-center gap-3">
+  <button
+    type="button"
+   onClick={() => {
+  setEditProjectName(selectedDatabaseProject.name);
+
+  setEditProjectDescription(
+    selectedDatabaseProject.description ?? ""
+  );
+
+  setEditProjectStatus(selectedDatabaseProject.status);
+
+  setEditProjectPriority(selectedDatabaseProject.priority);
+
+  setEditDatabaseProjectError(null);
+
+  setEditingDatabaseProject(true);
+}}
+    className="rounded-xl bg-[#334E68] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#243B53]"
+  >
+    Edit Project
+  </button>
+
+  <button
+    type="button"
+    onClick={() => {
+  if (savingDatabaseProject) return;
+
+  setEditingDatabaseProject(false);
+  setSelectedDatabaseProjectId(null);
+}}
+    className="rounded-xl border border-[#CBD5E1] bg-white px-4 py-2 text-sm text-[#334E68] transition hover:bg-[#EFF6FF]"
+  >
+    Close Details
+  </button>
+</div>
+    </div>
+{editingDatabaseProject && (
+  <div className="mb-6 rounded-xl border border-[#CBD5E1] bg-[#EFF6FF] p-5">
+    <h3 className="mb-4 text-lg font-semibold text-[#1E293B]">
+      Edit Project
+    </h3>
+
+    <div className="grid gap-4">
+      <div>
+        <label
+          htmlFor="edit-project-name"
+          className="mb-1 block text-sm font-medium text-[#334E68]"
+        >
+          Project Name
+        </label>
+
+        <input
+          id="edit-project-name"
+          type="text"
+          maxLength={200}
+          value={editProjectName}
+          onChange={(event) => setEditProjectName(event.target.value)}
+          className="w-full rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-[#1E293B]"
+        />
+      </div>
+
+      <div>
+        <label
+          htmlFor="edit-project-description"
+          className="mb-1 block text-sm font-medium text-[#334E68]"
+        >
+          Description
+        </label>
+
+        <textarea
+          id="edit-project-description"
+          rows={3}
+          value={editProjectDescription}
+          onChange={(event) =>
+            setEditProjectDescription(event.target.value)
+          }
+          className="w-full rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-[#1E293B]"
+        />
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label
+            htmlFor="edit-project-status"
+            className="mb-1 block text-sm font-medium text-[#334E68]"
+          >
+            Status
+          </label>
+
+          <select
+            id="edit-project-status"
+            value={editProjectStatus}
+            onChange={(event) =>
+              setEditProjectStatus(
+                event.target.value as DatabaseProject["status"]
+              )
+            }
+            className="w-full rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-[#1E293B]"
+          >
+            <option value="planning">Planning</option>
+            <option value="active">Active</option>
+            <option value="on_hold">On Hold</option>
+            <option value="completed">Completed</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+        </div>
+
+        <div>
+          <label
+            htmlFor="edit-project-priority"
+            className="mb-1 block text-sm font-medium text-[#334E68]"
+          >
+            Priority
+          </label>
+
+          <select
+            id="edit-project-priority"
+            value={editProjectPriority}
+            onChange={(event) =>
+              setEditProjectPriority(event.target.value)
+            }
+            className="w-full rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-[#1E293B]"
+          >
+            <option value="low">Low</option>
+            <option value="normal">Normal</option>
+            <option value="high">High</option>
+            <option value="urgent">Urgent</option>
+          </select>
+        </div>
+      </div>
+
+      {editDatabaseProjectError && (
+        <p className="text-sm text-red-700">
+          {editDatabaseProjectError}
+        </p>
+      )}
+
+      <div className="flex flex-wrap gap-3">
+       <button
+  type="button"
+  disabled={savingDatabaseProject}
+  onClick={async () => {
+    if (!selectedDatabaseProject || savingDatabaseProject) {
+      return;
+    }
+
+    const projectId = selectedDatabaseProject.id;
+
+    if (!editProjectName.trim()) {
+      setEditDatabaseProjectError("Project name is required.");
+      return;
+    }
+
+    setSavingDatabaseProject(true);
+    setEditDatabaseProjectError(null);
+
+    try {
+      const response = await fetch("/api/projects", {
+        method: "PATCH",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          workspaceId: "5f1aa8d6-b11a-48f9-a540-608f74e65a49",
+          projectId,
+          name: editProjectName.trim(),
+          description: editProjectDescription.trim(),
+          status: editProjectStatus,
+          priority: editProjectPriority,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.error || "Unable to update project."
+        );
+      }
+
+      const updatedProject = data.project as DatabaseProject;
+
+      setDatabaseProjects((current) =>
+        current.map((project) =>
+          project.id === updatedProject.id
+            ? updatedProject
+            : project
+        )
+      );
+
+      setEditingDatabaseProject(false);
+      setEditDatabaseProjectError(null);
+    } catch (error) {
+      setEditDatabaseProjectError(
+        error instanceof Error
+          ? error.message
+          : "Unable to update project."
+      );
+    } finally {
+      setSavingDatabaseProject(false);
+    }
+  }}
+  className="rounded-xl bg-[#334E68] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#243B53] disabled:cursor-not-allowed disabled:opacity-50"
+>
+  {savingDatabaseProject ? "Saving..." : "Save Changes"}
+</button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setEditingDatabaseProject(false);
+            setEditDatabaseProjectError(null);
+          }}
+          className="rounded-xl border border-[#CBD5E1] bg-white px-4 py-2 text-sm font-medium text-[#334E68] hover:bg-[#F8FAFC]"
+        >
+          Cancel
+          disabled={savingDatabaseProject}
+        </button>
+      </div>
+    </div>
+  </div>
+)}
+    <div className="grid gap-4 sm:grid-cols-3">
+      <div className="rounded-xl bg-[#EFF6FF] p-4">
+        <p className="text-xs text-[#73776d]">Project Status</p>
+        <p className="mt-2 font-medium capitalize">
+          {selectedDatabaseProject.status.replaceAll("_", " ")}
+        </p>
+      </div>
+
+      <div className="rounded-xl bg-[#EFF6FF] p-4">
+        <p className="text-xs text-[#73776d]">Priority</p>
+        <p className="mt-2 font-medium capitalize">
+          {selectedDatabaseProject.priority}
+        </p>
+      </div>
+
+      <div className="rounded-xl bg-[#EFF6FF] p-4">
+        <p className="text-xs text-[#73776d]">Record Lifecycle</p>
+        <p className="mt-2 font-medium capitalize">
+          {selectedDatabaseProject.lifecycle_status}
+        </p>
+      </div>
+    </div>
+
+    <div className="mt-6 border-t border-[#e8e7df] pt-5">
+      <h3 className="font-semibold">Project Management</h3>
+
+      <p className="mt-2 text-sm text-[#73776d]">
+        Database-backed tasks, Kanban boards, and Gantt charts
+        will be available here as we complete the project
+        management module.
+      </p>
+    </div>
+  </section>
+)}
+{/* PostgreSQL-backed projects */}
+<section className="mb-6 rounded-2xl border border-[#e3e2d9] bg-white p-5 sm:p-6">
+  <div className="mb-4 flex items-center justify-between">
+    <div>
+      <h2 className="text-lg font-semibold">
+        Database Projects
+      </h2>
+      <p className="mt-1 text-sm text-[#73776d]">
+        Projects stored securely in PostgreSQL
+      </p>
+    </div>
+
+    <span className="rounded-full bg-[#DBEAFE] px-3 py-1 text-xs text-[#465744]">
+      {databaseProjects.length} projects
+    </span>
+  </div>
+
+  {databaseProjectsLoading ? (
+    <p className="text-sm text-[#73776d]">
+      Loading database projects...
+    </p>
+  ) : databaseProjectsError ? (
+    <p role="alert" className="text-sm text-red-700">
+      {databaseProjectsError}
+    </p>
+  ) : databaseProjects.length === 0 ? (
+    <p className="text-sm text-[#73776d]">
+      No database projects found.
+    </p>
+  ) : (
+    <div className="space-y-3">
+      {databaseProjects.map((project) => (
+  <div
+    key={project.id}
+    role="button"
+    tabIndex={0}
+    aria-pressed={selectedDatabaseProjectId === project.id}
+ onClick={() => {
+  if (savingDatabaseProject) return;
+
+  if (selectedDatabaseProjectId !== project.id) {
+    setEditingDatabaseProject(false);
+    setEditDatabaseProjectError(null);
+  }
+
+  setSelectedDatabaseProjectId(project.id);
+}}
+   onKeyDown={(event) => {
+  if (event.key === "Enter" || event.key === " ") {
+    event.preventDefault();
+   if (savingDatabaseProject) return; 
+
+    if (selectedDatabaseProjectId !== project.id) {
+      setEditingDatabaseProject(false);
+      setEditDatabaseProjectError(null);
+    }
+
+    setSelectedDatabaseProjectId(project.id);
+  }
+}}
+      className={`cursor-pointer rounded-xl border p-4 transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#527496] ${
+    selectedDatabaseProjectId === project.id
+  ? "border-[#334E68] bg-[#DBEAFE]"
+  : "border-[#CBD5E1] bg-white hover:border-[#94A3B8]"
+    }`}
+  >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-xs font-medium text-[#527496]">
+                {project.reference_number}
+              </p>
+
+              <h3 className="mt-1 font-semibold">
+                {project.name}
+              </h3>
+
+              <p className="mt-1 text-sm text-[#73776d]">
+                {project.description || "No description provided."}
+              </p>
+            </div>
+
+            <span className="rounded-full bg-[#DBEAFE] px-3 py-1 text-xs capitalize text-[#465744]">
+              {project.status.replaceAll("_", " ")}
+            </span>
+          </div>
+        </div>
+      ))}
+    </div>
+  )}
+</section>
         <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[1.1fr_0.9fr]">
           <section className="rounded-2xl border border-[#e3e2d9] bg-white p-5 sm:p-6">
             <div className="mb-5 flex items-center justify-between">
@@ -569,9 +1071,9 @@ const relatedKnowledge = knowledgeRecords.filter((record) =>
       setSelectedProjectId(project.id);
     }
   }}
-  className={`w-full cursor-pointer rounded-xl border p-4 text-left transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#798568] ${
+  className={`w-full cursor-pointer rounded-xl border p-4 text-left transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#527496] ${
     selectedProjectId === project.id
-      ? "border-[#798568] bg-[#f5f6f0]"
+      ? "border-[#527496] bg-[#f5f6f0]"
       : "border-[#e8e7df] hover:border-[#c7cabb]"
   }`}
 >                      <div className="flex flex-wrap items-start justify-between gap-3">
@@ -582,7 +1084,7 @@ const relatedKnowledge = knowledgeRecords.filter((record) =>
                           </p>
                         </div>
 
-                        <span className="rounded-full bg-[#e9ede3] px-3 py-1 text-xs text-[#465744]">
+                        <span className="rounded-full bg-[#DBEAFE] px-3 py-1 text-xs text-[#465744]">
                           {project.status}
                         </span>
                       </div>
@@ -596,7 +1098,7 @@ const relatedKnowledge = knowledgeRecords.filter((record) =>
 
 <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#e9e9e1]">
   <div
-    className="h-full rounded-full bg-[#798568]"
+    className="h-full rounded-full bg-[#527496]"
     style={{ width: `${progress}%` }}
   />
 </div>
@@ -613,7 +1115,7 @@ const relatedKnowledge = knowledgeRecords.filter((record) =>
           key={record.id}
           href={`/knowledge#knowledge-record-${record.id}`}
           onClick={(event) => event.stopPropagation()}
-          className="rounded-full border border-[#deded3] bg-[#f6f5f0] px-3 py-1 text-xs text-[#485443] underline-offset-2 transition hover:bg-[#e9ede3] hover:underline"
+          className="rounded-full border border-[#deded3] bg-[#f6f5f0] px-3 py-1 text-xs text-[#485443] underline-offset-2 transition hover:bg-[#DBEAFE] hover:underline"
         >
           {record.title}
 </Link>
@@ -636,7 +1138,7 @@ const relatedKnowledge = knowledgeRecords.filter((record) =>
               </div>
             ) : (
               <>
-                <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#798568]">
+                <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#527496]">
                   Selected project
                 </p>
 
@@ -676,7 +1178,7 @@ const relatedKnowledge = knowledgeRecords.filter((record) =>
             event.target.value as "sequence" | "priority"
           )
         }
-        className="rounded-lg border border-[#deded4] bg-white px-3 py-2 text-sm text-[#292c27] outline-none focus:border-[#798568]"
+        className="rounded-lg border border-[#deded4] bg-white px-3 py-2 text-sm text-[#292c27] outline-none focus:border-[#527496]"
       >
         <option value="sequence">Sequence</option>
         <option value="priority">Priority</option>
@@ -728,7 +1230,7 @@ const relatedKnowledge = knowledgeRecords.filter((record) =>
                     event.target.value as TaskPriority
                   )
                 }
-                className="rounded-lg border border-[#deded4] bg-white px-2 py-1.5 text-sm text-[#292c27] outline-none focus:border-[#798568]"
+                className="rounded-lg border border-[#deded4] bg-white px-2 py-1.5 text-sm text-[#292c27] outline-none focus:border-[#527496]"
               >
                 <option value="Urgent">Urgent</option>
                 <option value="High">High</option>
@@ -784,7 +1286,7 @@ const relatedKnowledge = knowledgeRecords.filter((record) =>
       value={newTask}
       onChange={(event) => setNewTask(event.target.value)}
       placeholder="What needs to get done?"
-      className="mt-2 w-full rounded-xl border border-[#deded4] px-4 py-3 outline-none focus:border-[#798568]"
+      className="mt-2 w-full rounded-xl border border-[#deded4] px-4 py-3 outline-none focus:border-[#527496]"
     />
   </label>
 
@@ -795,7 +1297,7 @@ const relatedKnowledge = knowledgeRecords.filter((record) =>
       onChange={(event) =>
         setNewTaskPriority(event.target.value as TaskPriority)
       }
-      className="mt-2 w-full rounded-xl border border-[#deded4] bg-white px-4 py-3 outline-none focus:border-[#798568]"
+      className="mt-2 w-full rounded-xl border border-[#deded4] bg-white px-4 py-3 outline-none focus:border-[#527496]"
     >
       <option value="Urgent">Urgent</option>
       <option value="High">High</option>
@@ -806,7 +1308,7 @@ const relatedKnowledge = knowledgeRecords.filter((record) =>
 
   <button
     type="submit"
-    className="mt-3 w-full rounded-xl border border-[#bfc5b5] px-4 py-3 text-sm font-medium hover:bg-[#f5f6f0]"
+    className="mt-3 w-full rounded-xl border border-[#94A3B8] px-4 py-3 text-sm font-medium hover:bg-[#f5f6f0]"
   >
     + Add Task
   </button>
