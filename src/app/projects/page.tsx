@@ -1,5 +1,5 @@
 "use client";
-
+import ProjectTasks from "@/components/projects/ProjectTasks";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
@@ -918,15 +918,10 @@ const visibleTasks = selectedProject
       </div>
     </div>
 
-    <div className="mt-6 border-t border-[#e8e7df] pt-5">
-      <h3 className="font-semibold">Project Management</h3>
-
-      <p className="mt-2 text-sm text-[#73776d]">
-        Database-backed tasks, Kanban boards, and Gantt charts
-        will be available here as we complete the project
-        management module.
-      </p>
-    </div>
+   <ProjectTasks
+  workspaceId="5f1aa8d6-b11a-48f9-a540-608f74e65a49"
+  projectId={selectedDatabaseProject.id}
+/>
   </section>
 )}
 {/* PostgreSQL-backed projects */}
