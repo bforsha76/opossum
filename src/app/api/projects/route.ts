@@ -1,0 +1,272 @@
+import { withTransaction } from "@/lib/database";
+import { hasWorkspaceRole } from "@/lib/authorization/workspaceAccess";
+import { NextRequest, NextResponse } from "next/server";
+import { db } from "@/lib/db";
+import { getSessionCookie } from "@/lib/auth/sessionCookies";
+import { validateSession } from "@/lib/auth/sessionService";
+import { getWorkspaceAccess } from "@/lib/authorization/workspaceAccess";
+
+export async function GET(request: NextRequest) {
+  try {
+    // Verify the current user's session.
+  const token = await getSessionCookie();
+
+if (!token) {
+  return NextResponse.json(
+    { error: "Authentication required." },
+    { status: 401 }
+  );
+}
+
+const session = await validateSession(token);
+
+if (!session) {
+  return NextResponse.json(
+    { error: "Authentication required." },
+    { status: 401 }
+  );
+}
+
+    // Require an explicitly selected workspace.
+    const workspaceId = request.nextUrl.searchParams.get("workspaceId");
+
+    if (!workspaceId) {
+      return NextResponse.json(
+        { error: "Workspace ID is required." },
+        { status: 400 }
+      );
+    }
+
+    // Verify that the user belongs to this active workspace.
+    const access = await getWorkspaceAccess(
+      session.user.id,
+      workspaceId
+    );
+
+    if (!access) {
+      return NextResponse.json(
+        { error: "Workspace access denied." },
+        { status: 403 }
+      );
+    }
+
+    // Retrieve projects belonging only to this workspace.
+    // The lifecycle is stored separately from project status.
+    const result = await db.query(
+      `
+      SELECT
+        p.record_id AS id,
+        p.reference_number,
+        p.name,
+        p.description,
+        p.status,
+        p.priority,
+        p.start_date,
+        p.target_completion_date,
+        p.budget,
+        p.actual_cost,
+        p.owner_user_id,
+        p.created_at,
+        p.updated_at,
+        r.lifecycle_status
+      FROM projects p
+      INNER JOIN opossum_records r
+        ON r.workspace_id = p.workspace_id
+       AND r.id = p.record_id
+      WHERE p.workspace_id = $1
+        AND r.lifecycle_status = 'active'
+      ORDER BY p.created_at DESC
+      `,
+      [workspaceId]
+    );
+
+    return NextResponse.json({
+      workspaceId,
+      count: result.rowCount,
+      projects: result.rows,
+    });
+  } catch (error) {
+    console.error(
+      "Opossum Projects API error:",
+      error instanceof Error ? error.message : "Unknown error"
+    );
+
+    return NextResponse.json(
+      { error: "Unable to retrieve projects." },
+      { status: 500 }
+    );
+  }
+}
+export async function POST(request: NextRequest) {
+  try {
+    // 1. Authenticate the user.
+    const token = await getSessionCookie();
+
+    if (!token) {
+      return NextResponse.json(
+        { error: "Authentication required." },
+        { status: 401 }
+      );
+    }
+
+    const session = await validateSession(token);
+
+    if (!session) {
+      return NextResponse.json(
+        { error: "Authentication required." },
+        { status: 401 }
+      );
+    }
+
+    // 2. Read and validate the request.
+    let body: unknown;
+
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(
+        { error: "Invalid JSON request." },
+        { status: 400 }
+      );
+    }
+
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return NextResponse.json(
+        { error: "Invalid project information." },
+        { status: 400 }
+      );
+    }
+
+    const input = body as Record<string, unknown>;
+
+    const workspaceId = input.workspaceId;
+    const name = input.name;
+    const description = input.description;
+
+    if (
+      typeof workspaceId !== "string" ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(workspaceId)
+    ) {
+      return NextResponse.json(
+        { error: "A valid workspace ID is required." },
+        { status: 400 }
+      );
+    }
+
+    if (
+      typeof name !== "string" ||
+      !name.trim() ||
+      name.trim().length > 200
+    ) {
+      return NextResponse.json(
+        { error: "Project name must contain 1–200 characters." },
+        { status: 400 }
+      );
+    }
+
+    if (
+      description !== undefined &&
+      description !== null &&
+      typeof description !== "string"
+    ) {
+      return NextResponse.json(
+        { error: "Invalid project description." },
+        { status: 400 }
+      );
+    }
+
+    // 3. Verify workspace membership and permissions.
+    const access = await getWorkspaceAccess(
+      session.user.id,
+      workspaceId
+    );
+
+    if (!access) {
+      return NextResponse.json(
+        { error: "Workspace access denied." },
+        { status: 403 }
+      );
+    }
+
+    const canCreate = await hasWorkspaceRole(
+      session.user.id,
+      workspaceId,
+      ["owner", "admin"]
+    );
+
+    if (!canCreate) {
+      return NextResponse.json(
+        { error: "Insufficient permissions to create projects." },
+        { status: 403 }
+      );
+    }
+
+    // 4. Create both records inside one transaction.
+    const project = await withTransaction(async (client) => {
+      const centralRecord = await client.query<{ id: string }>(
+        `
+        INSERT INTO opossum_records (
+          workspace_id,
+          module_key,
+          record_type,
+          created_by
+        )
+        VALUES ($1, $2, $3, $4)
+        RETURNING id
+        `,
+        [
+          workspaceId,
+          "projects",
+          "project",
+          session.user.id,
+        ]
+      );
+
+      const recordId = centralRecord.rows[0].id;
+
+      const result = await client.query(
+        `
+        INSERT INTO projects (
+          record_id,
+          workspace_id,
+          reference_number,
+          name,
+          description,
+          owner_user_id
+        )
+        VALUES ($1, $2, NULL, $3, $4, $5)
+        RETURNING *
+        `,
+        [
+          recordId,
+          workspaceId,
+          name.trim(),
+          typeof description === "string"
+            ? description.trim()
+            : null,
+          session.user.id,
+        ]
+      );
+
+      return result.rows[0];
+    });
+
+    return NextResponse.json(
+      {
+        message: "Project created successfully.",
+        project,
+      },
+      { status: 201 }
+    );
+  } catch (error) {
+    console.error(
+      "Opossum project creation error:",
+      error instanceof Error ? error.message : "Unknown error"
+    );
+
+    return NextResponse.json(
+      { error: "Unable to create project." },
+      { status: 500 }
+    );
+  }
+}
