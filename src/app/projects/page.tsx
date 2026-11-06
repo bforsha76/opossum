@@ -575,7 +575,7 @@ const visibleTasks = selectedProject
 
           <button
             onClick={() => setShowForm(!showForm)}
-            className="rounded-xl bg-[#334E68] px-5 py-3 text-sm font-medium text-white hover:bg-[#465744]"
+            className="rounded-xl bg-[#D88748] px-5 py-3 text-sm font-semibold text-[#263445] transition hover:bg-[#C47435]"
           >
             + New Project
           </button>
@@ -637,8 +637,8 @@ const visibleTasks = selectedProject
             <div className="mt-5 flex gap-3">
              <button
   type="submit"
-  disabled={creatingProject}
-  className="rounded-xl bg-[#334E68] px-5 py-3 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
+className="rounded-xl bg-[#D88748] px-5 py-3 text-sm font-semibold text-[#263445] transition hover:bg-[#C47435] disabled:cursor-not-allowed disabled:opacity-50"
+  
 >
   {creatingProject ? "Creating Project..." : "Create Project"}
 </button>
@@ -986,8 +986,8 @@ const visibleTasks = selectedProject
 }}
       className={`cursor-pointer rounded-xl border p-4 transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#527496] ${
     selectedDatabaseProjectId === project.id
-  ? "border-[#334E68] bg-[#DBEAFE]"
-  : "border-[#CBD5E1] bg-white hover:border-[#94A3B8]"
+  ? "border-[#36A6A0] bg-[#E4F5F3]"
+  : "border-[#B8C9D9] bg-white hover:border-[#547FA3]"
     }`}
   >
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1066,11 +1066,11 @@ const relatedKnowledge = knowledgeRecords.filter((record) =>
       setSelectedProjectId(project.id);
     }
   }}
-  className={`w-full cursor-pointer rounded-xl border p-4 text-left transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#527496] ${
-    selectedProjectId === project.id
-      ? "border-[#527496] bg-[#f5f6f0]"
-      : "border-[#e8e7df] hover:border-[#c7cabb]"
-  }`}
+className={`w-full cursor-pointer rounded-xl border p-4 text-left transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#36A6A0] ${
+  selectedProjectId === project.id
+    ? "border-[#36A6A0] bg-[#E4F5F3]"
+    : "border-[#B8C9D9] bg-white hover:border-[#547FA3]"
+}`}
 >                      <div className="flex flex-wrap items-start justify-between gap-3">
                         <div>
                           <h3 className="font-semibold">{project.name}</h3>
@@ -1131,16 +1131,23 @@ const relatedKnowledge = knowledgeRecords.filter((record) =>
                   Select a project to manage its tasks.
                 </p>
               </div>
-            ) : (
-              <>
-                <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#527496]">
-                  Selected project
-                </p>
+          ) : (
+  <>
+    <button
+      type="button"
+      onClick={() => setSelectedProjectId(null)}
+      className="mb-5 rounded-xl border border-[#36A6A0] bg-[#E4F5F3] px-4 py-2 text-sm font-semibold text-[#203A5E] transition hover:bg-[#CDEAE7]"
+    >
+      ← Back to Projects
+    </button>
 
-                <h2 className="mt-2 text-xl font-semibold">
-                  {selectedProject.name}
-                </h2>
+    <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#527496]">
+      Selected project
+    </p>
 
+    <h2 className="mt-2 text-xl font-semibold">
+      {selectedProject.name}
+    </h2>
                 <label className="mt-5 block text-sm font-medium">
                   Project status
                   <select
@@ -1303,7 +1310,7 @@ const relatedKnowledge = knowledgeRecords.filter((record) =>
 
   <button
     type="submit"
-    className="mt-3 w-full rounded-xl border border-[#94A3B8] px-4 py-3 text-sm font-medium hover:bg-[#f5f6f0]"
+    className="mt-3 w-full rounded-xl bg-[#D88748] px-4 py-3 text-sm font-semibold text-[#263445] transition hover:bg-[#C47435]"
   >
     + Add Task
   </button>

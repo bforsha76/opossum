@@ -30,7 +30,17 @@ const [newTaskTitle, setNewTaskTitle] = useState("");
 const [newTaskDescription, setNewTaskDescription] = useState("");
 const [savingTask, setSavingTask] = useState(false);
 const [taskCreationError, setTaskCreationError] = useState<string | null>(null);
-  useEffect(() => {
+   // Task editing state
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+
+  const [editTaskTitle, setEditTaskTitle] = useState("");
+  const [editTaskDescription, setEditTaskDescription] = useState("");
+  const [editTaskStatus, setEditTaskStatus] = useState("not_started");
+  const [editTaskPriority, setEditTaskPriority] = useState("normal");
+
+  const [savingTaskEdit, setSavingTaskEdit] = useState(false);
+  const [taskEditError, setTaskEditError] = useState<string | null>(null); 
+useEffect(() => {
     const controller = new AbortController();
 
     async function loadTasks() {
@@ -214,7 +224,7 @@ const [taskCreationError, setTaskCreationError] = useState<string | null>(null);
       setSavingTask(false);
     }
   }}
-  className="rounded-xl bg-[#334E68] px-5 py-2 text-sm font-medium text-white hover:bg-[#243B53] disabled:opacity-50"
+  className="rounded-xl bg-[#D88748] px-5 py-2 text-sm font-semibold text-[#263445] transition hover:bg-[#C47435] disabled:opacity-50"
 >
   {savingTask ? "Creating Task..." : "Create Task"}
 </button>
@@ -264,6 +274,201 @@ const [taskCreationError, setTaskCreationError] = useState<string | null>(null);
                     Priority: {task.priority}
                   </span>
                 </div>
+              <div className="mt-4">
+  <button
+    type="button"
+    disabled={savingTaskEdit || savingTask}
+    onClick={() => {
+      setEditingTaskId(task.id);
+      setEditTaskTitle(task.title);
+      setEditTaskDescription(task.description ?? "");
+      setEditTaskStatus(task.status);
+      setEditTaskPriority(task.priority);
+      setTaskEditError(null);
+    }}
+    className="rounded-lg border border-[#334E68] px-4 py-2 text-sm font-medium text-[#334E68] transition hover:bg-[#DBEAFE] disabled:opacity-50"
+  >
+    {editingTaskId === task.id ? "Editing Task" : "Edit Task"}
+  </button>
+</div>
+{editingTaskId === task.id && (
+  <div className="mt-4 rounded-xl border border-[#CBD5E1] bg-[#EFF6FF] p-4">
+    <h5 className="mb-4 font-semibold text-[#1E293B]">
+      Edit Task — {task.reference_number}
+    </h5>
+
+    <div className="space-y-4">
+      <div>
+        <label
+          htmlFor={`edit-task-title-${task.id}`}
+          className="mb-1 block text-sm font-medium text-[#334E68]"
+        >
+          Task Title
+        </label>
+
+        <input
+          id={`edit-task-title-${task.id}`}
+          type="text"
+          maxLength={200}
+          value={editTaskTitle}
+          onChange={(event) => setEditTaskTitle(event.target.value)}
+          disabled={savingTaskEdit}
+          className="w-full rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-sm text-[#1E293B]"
+        />
+      </div>
+
+      <div>
+        <label
+          htmlFor={`edit-task-description-${task.id}`}
+          className="mb-1 block text-sm font-medium text-[#334E68]"
+        >
+          Description
+        </label>
+
+        <textarea
+          id={`edit-task-description-${task.id}`}
+          rows={3}
+          value={editTaskDescription}
+          onChange={(event) => setEditTaskDescription(event.target.value)}
+          disabled={savingTaskEdit}
+          className="w-full rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-sm text-[#1E293B]"
+        />
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label
+            htmlFor={`edit-task-status-${task.id}`}
+            className="mb-1 block text-sm font-medium text-[#334E68]"
+          >
+            Status
+          </label>
+
+          <select
+            id={`edit-task-status-${task.id}`}
+            value={editTaskStatus}
+            onChange={(event) => setEditTaskStatus(event.target.value)}
+            disabled={savingTaskEdit}
+            className="w-full rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-sm text-[#1E293B]"
+          >
+            <option value="not_started">Not Started</option>
+            <option value="in_progress">In Progress</option>
+            <option value="blocked">Blocked</option>
+            <option value="completed">Completed</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+        </div>
+
+        <div>
+          <label
+            htmlFor={`edit-task-priority-${task.id}`}
+            className="mb-1 block text-sm font-medium text-[#334E68]"
+          >
+            Priority
+          </label>
+
+          <select
+            id={`edit-task-priority-${task.id}`}
+            value={editTaskPriority}
+            onChange={(event) => setEditTaskPriority(event.target.value)}
+            disabled={savingTaskEdit}
+            className="w-full rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-sm text-[#1E293B]"
+          >
+            <option value="low">Low</option>
+            <option value="normal">Normal</option>
+            <option value="high">High</option>
+            <option value="urgent">Urgent</option>
+          </select>
+        </div>
+      </div>
+
+      {taskEditError && (
+        <p role="alert" className="text-sm text-red-700">
+          {taskEditError}
+        </p>
+      )}
+
+      <div className="flex flex-wrap gap-3">
+       <button
+  type="button"
+  disabled={savingTaskEdit || !editTaskTitle.trim()}
+  onClick={async () => {
+    if (savingTaskEdit || !editTaskTitle.trim()) return;
+
+    setSavingTaskEdit(true);
+    setTaskEditError(null);
+
+    try {
+      const response = await fetch("/api/tasks", {
+        method: "PATCH",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          workspaceId,
+          taskId: task.id,
+          title: editTaskTitle.trim(),
+          description: editTaskDescription.trim(),
+          status: editTaskStatus,
+          priority: editTaskPriority,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.error || "Unable to update task."
+        );
+      }
+
+      if (!data.task?.id) {
+        throw new Error("Invalid task update response.");
+      }
+
+      // Update the existing task without creating a duplicate.
+      setTasks((current) =>
+        current.map((existingTask) =>
+          existingTask.id === data.task.id
+            ? (data.task as DatabaseTask)
+            : existingTask
+        )
+      );
+
+      // Close the editing form after a successful save.
+      setEditingTaskId(null);
+      setTaskEditError(null);
+    } catch (err) {
+      setTaskEditError(
+        err instanceof Error
+          ? err.message
+          : "Unable to update task."
+      );
+    } finally {
+      setSavingTaskEdit(false);
+    }
+  }}
+  className="rounded-lg bg-[#D88748] px-4 py-2 text-sm font-semibold text-[#263445] transition hover:bg-[#C47435] disabled:opacity-50"
+>
+  {savingTaskEdit ? "Saving Changes..." : "Save Changes"}
+</button>
+
+        <button
+          type="button"
+          disabled={savingTaskEdit}
+          onClick={() => {
+            setEditingTaskId(null);
+            setTaskEditError(null);
+          }}
+          className="rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-sm font-medium text-[#334E68] hover:bg-[#E2E8F0] disabled:opacity-50"
+        >
+          Cancel
+        </button>
+      </div>
+    </div>
+  </div>
+)}
               </div>
             ))}
           </div>

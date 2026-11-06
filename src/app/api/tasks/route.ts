@@ -1,4 +1,4 @@
-﻿import { withTransaction } from "@/lib/database";
+import { withTransaction } from "@/lib/database";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getSessionCookie } from "@/lib/auth/sessionCookies";
@@ -340,6 +340,216 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json(
       { error: "Unable to retrieve tasks." },
+      { status: 500 }
+    );
+  }
+}
+export async function PATCH(request: NextRequest) {
+  try {
+    const token = await getSessionCookie();
+
+    if (!token) {
+      return NextResponse.json(
+        { error: "Authentication required." },
+        { status: 401 }
+      );
+    }
+
+    const session = await validateSession(token);
+
+    if (!session) {
+      return NextResponse.json(
+        { error: "Authentication required." },
+        { status: 401 }
+      );
+    }
+
+    let body: unknown;
+
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(
+        { error: "Invalid JSON request." },
+        { status: 400 }
+      );
+    }
+
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return NextResponse.json(
+        { error: "Invalid task information." },
+        { status: 400 }
+      );
+    }
+
+    const input = body as Record<string, unknown>;
+
+    const { workspaceId, taskId, title, description, status, priority } =
+      input;
+
+    if (
+      typeof workspaceId !== "string" ||
+      !uuidPattern.test(workspaceId) ||
+      typeof taskId !== "string" ||
+      !uuidPattern.test(taskId)
+    ) {
+      return NextResponse.json(
+        { error: "Valid workspace and task IDs are required." },
+        { status: 400 }
+      );
+    }
+
+    if (
+      typeof title !== "string" ||
+      !title.trim() ||
+      title.trim().length > 200
+    ) {
+      return NextResponse.json(
+        { error: "Task title must contain 1-200 characters." },
+        { status: 400 }
+      );
+    }
+
+    if (
+      description !== null &&
+      description !== undefined &&
+      typeof description !== "string"
+    ) {
+      return NextResponse.json(
+        { error: "Invalid task description." },
+        { status: 400 }
+      );
+    }
+
+    const validStatuses = [
+      "not_started",
+      "in_progress",
+      "blocked",
+      "completed",
+      "cancelled",
+    ];
+
+    const validPriorities = [
+      "low",
+      "normal",
+      "high",
+      "urgent",
+    ];
+
+    if (
+      typeof status !== "string" ||
+      !validStatuses.includes(status)
+    ) {
+      return NextResponse.json(
+        { error: "Invalid task status." },
+        { status: 400 }
+      );
+    }
+
+    if (
+      typeof priority !== "string" ||
+      !validPriorities.includes(priority)
+    ) {
+      return NextResponse.json(
+        { error: "Invalid task priority." },
+        { status: 400 }
+      );
+    }
+
+    const access = await getWorkspaceAccess(
+      session.user.id,
+      workspaceId
+    );
+
+    if (!access) {
+      return NextResponse.json(
+        { error: "Workspace access denied." },
+        { status: 403 }
+      );
+    }
+
+    const canEdit = await hasWorkspaceRole(
+      session.user.id,
+      workspaceId,
+      ["owner", "admin"]
+    );
+
+    if (!canEdit) {
+      return NextResponse.json(
+        { error: "Insufficient permissions to edit tasks." },
+        { status: 403 }
+      );
+    }
+
+    const result = await db.query(
+      `
+      UPDATE tasks AS t
+      SET
+        title = $3,
+        description = $4,
+        status = $5::varchar,
+        priority = $6,
+        completed_at = CASE
+          WHEN $5 = 'completed' AND t.status <> 'completed'
+            THEN NOW()
+          WHEN $5 <> 'completed'
+            THEN NULL
+          ELSE t.completed_at
+        END,
+        updated_at = NOW()
+      FROM opossum_records AS r
+      WHERE t.workspace_id = $1
+        AND t.record_id = $2
+        AND r.workspace_id = t.workspace_id
+        AND r.id = t.record_id
+        AND r.lifecycle_status = 'active'
+      RETURNING
+        t.record_id AS id,
+        t.reference_number,
+        t.project_record_id,
+        t.title,
+        t.description,
+        t.status,
+        t.priority,
+        t.assigned_user_id,
+        t.due_date,
+        t.completed_at,
+        t.sort_order,
+        t.created_at,
+        t.updated_at,
+        r.lifecycle_status
+      `,
+      [
+        workspaceId,
+        taskId,
+        title.trim(),
+        typeof description === "string"
+          ? description.trim()
+          : null,
+        status,
+        priority,
+      ]
+    );
+
+    if (result.rowCount === 0) {
+      return NextResponse.json(
+        { error: "Active task not found." },
+        { status: 404 }
+      );
+    }
+
+    return NextResponse.json({
+      message: "Task updated successfully.",
+      task: result.rows[0],
+    });
+  } catch (error) {
+    console.error(
+      "Opossum task editing error:",
+      error instanceof Error ? error.message : "Unknown error"
+    );
+
+    return NextResponse.json(
+      { error: "Unable to update task." },
       { status: 500 }
     );
   }

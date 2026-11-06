@@ -1,26 +1,140 @@
 @import "tailwindcss";
 
+/* ==========================================
+   OPOSSUM CORE — PRECISION BLUE THEME
+   ========================================== */
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  /* Main application colors */
+  --background: #D9E0E7;
+  --foreground: #263445;
+
+  /* Primary interface colors */
+  --opossum-sidebar: #203A5E;
+  --opossum-sidebar-text: #DCE6F0;
+  --opossum-surface: #FFFFFF;
+
+  /* Brand accents */
+  --opossum-primary: #D88748;
+  --opossum-secondary: #36A6A0;
+  --opossum-steel-blue: #547FA3;
+
+  /* Borders and supporting colors */
+  --opossum-border: #B8C9D9;
+  --opossum-muted: #6B7C8F;
+
+  /* Module-specific accents */
+  --module-core: #36A6A0;
+  --module-projects: #D88748;
+  --module-inventory: #91A98C;
+  --module-estimates: #D4AD68;
+  --module-knowledge: #A99BC6;
+  --module-ai: #51D6E8;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+/* ==========================================
+   GLOBAL APPLICATION STYLES
+   ========================================== */
+
+html {
+  min-height: 100%;
 }
 
 body {
+  min-height: 100vh;
   background: var(--background);
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
+}
+/* ==========================================
+   OPOSSUM CORE — SIDEBAR THEME
+   ========================================== */
+@layer components {
+
+  aside {
+  background-color: var(--opossum-sidebar) !important;
+  color: var(--opossum-sidebar-text) !important;
+  border-color: var(--opossum-steel-blue) !important;
+}
+
+/* Sidebar navigation */
+aside nav a {
+  color: var(--opossum-sidebar-text) !important;
+  background-color: transparent !important;
+}
+
+/* Navigation hover */
+aside nav a:hover {
+  background-color: var(--opossum-steel-blue) !important;
+  color: #ffffff !important;
+}
+
+/* Active navigation */
+aside nav a[aria-current="page"] {
+  background-color: var(--opossum-secondary) !important;
+  color: #10283e !important;
+}
+
+/* Sidebar information card */
+aside > div {
+  background-color: #294a70 !important;
+  border-color: var(--opossum-steel-blue) !important;
+}
+
+/* Sidebar information text */
+aside > div p {
+  color: var(--opossum-sidebar-text) !important;
+  /* ==========================================
+   OPOSSUM CORE — MAIN WORKSPACE
+   ========================================== */
+
+main {
+  background-color: var(--background) !important;
+  color: var(--foreground) !important;
+  /* ==========================================
+   OPOSSUM CORE - PROJECTS DASHBOARD CARDS
+   ========================================== */
+
+main section.rounded-2xl {
+  background-color: var(--opossum-surface);
+  border-color: var(--opossum-border);
+}
+
+main div.rounded-2xl.bg-white {
+  background-color: var(--opossum-surface);
+  border-color: var(--opossum-border);
+  /* ==========================================
+   OPOSSUM CORE - WORKSPACE PROJECT CARDS
+   ========================================== */
+
+main div.rounded-xl.border.bg-white {
+  border-color: var(--opossum-border);
+}
+
+main div.rounded-2xl.border.bg-white {
+  border-color: var(--opossum-border);
+  /* ==========================================
+   OPOSSUM CORE - WORKSPACE PROJECT CARDS
+   ========================================== */
+
+main div[role="button"].rounded-xl.border {
+  background-color: var(--opossum-surface);
+  border-color: var(--opossum-border) !important;
+}
+/* Workspace card hover */
+main div[role="button"].rounded-xl.border:hover {
+  border-color: var(--opossum-steel-blue);
+}
+}
+}
+}
+}
 }
