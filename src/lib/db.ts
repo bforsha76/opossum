@@ -5,7 +5,19 @@ const connectionString = process.env.DATABASE_URL;
 if (!connectionString) {
 throw new Error("DATABASE_URL is not configured in .env.local");
 }
+// Prevent local development from accidentally accessing production.
+if (process.env.NODE_ENV !== "production") {
+  const databaseUrl = new URL(connectionString);
+  const databaseName = decodeURIComponent(
+    databaseUrl.pathname.replace(/^\//, "")
+  );
 
+  if (databaseName !== "opossum_migration_test") {
+    throw new Error(
+      `DATABASE SAFETY CHECK FAILED: Local development cannot connect to "${databaseName}". Expected "opossum_migration_test".`
+    );
+  }
+}
 declare global {
 var opossumDbPool: Pool | undefined;
 }
