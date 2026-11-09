@@ -150,19 +150,44 @@ export async function POST(request: NextRequest) {
       );
 
       const recordId = centralRecord.rows[0].id;
+      // Serialize task creation within this project.
+await client.query(
+  `
+  SELECT record_id
+  FROM projects
+  WHERE workspace_id = $1
+    AND record_id = $2
+  FOR UPDATE
+  `,
+  [workspaceId, projectId]
+);
+
+// Determine the next task position within this project.
+const orderResult = await client.query<{ next_order: number }>(
+  `
+  SELECT COALESCE(MAX(sort_order), 0) + 1 AS next_order
+  FROM tasks
+  WHERE workspace_id = $1
+    AND project_record_id = $2
+  `,
+  [workspaceId, projectId]
+);
+
+const nextSortOrder = orderResult.rows[0].next_order;
 
       // Create the task. PostgreSQL generates its reference.
       const result = await client.query(
         `
-        INSERT INTO tasks (
-          record_id,
-          workspace_id,
-          reference_number,
-          project_record_id,
-          title,
-          description
-        )
-        VALUES ($1, $2, NULL, $3, $4, $5)
+INSERT INTO tasks (
+  record_id,
+  workspace_id,
+  reference_number,
+  project_record_id,
+  title,
+  description,
+  sort_order
+)
+VALUES ($1, $2, NULL, $3, $4, $5, $6)
         RETURNING
           record_id AS id,
           reference_number,
@@ -178,15 +203,16 @@ export async function POST(request: NextRequest) {
           created_at,
           updated_at
         `,
-        [
-          recordId,
-          workspaceId,
-          projectId,
-          title.trim(),
-          typeof description === "string"
-            ? description.trim()
-            : null,
-        ]
+     [
+  recordId,
+  workspaceId,
+  projectId,
+  title.trim(),
+  typeof description === "string"
+    ? description.trim()
+    : null,
+  nextSortOrder,
+]
       );
 
       return result.rows[0];
@@ -321,8 +347,10 @@ export async function GET(request: NextRequest) {
       WHERE t.workspace_id = $1
         AND t.project_record_id = $2
         AND r.lifecycle_status = 'active'
-      ORDER BY t.sort_order ASC, t.created_at ASC
-      `,
+ORDER BY
+  t.sort_order ASC,
+  t.created_at ASC,
+  t.record_id ASC      `,
       [workspaceId, projectId]
     );
 

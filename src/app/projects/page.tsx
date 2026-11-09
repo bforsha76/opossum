@@ -1,4 +1,6 @@
 "use client";
+const DEVELOPMENT_WORKSPACE_ID =
+  "5f1aa8d6-b11a-48f9-a540-608f74e65a49";
 import ProjectTasks from "@/components/projects/ProjectTasks";
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -17,23 +19,42 @@ type Task = {
   priority: TaskPriority;
   sequence: number;
 };
-function isTaskPriority(value: unknown): value is TaskPriority {
-  return (
-    value === "Urgent" ||
-    value === "High" ||
-    value === "Normal" ||
-    value === "Low"
-  );
+
+type DatabaseTaskForWorkspace = {
+  id: string;
+  title: string;
+  status: string;
+  priority: string;
+  sort_order: number | null;
+};
+
+function convertDatabaseTask(
+  task: DatabaseTaskForWorkspace
+): Task {
+  const priorityMap: Record<string, TaskPriority> = {
+    low: "Low",
+    normal: "Normal",
+    high: "High",
+    urgent: "Urgent",
+  };
+
+  return {
+    id: task.id,
+    title: task.title,
+    completed: task.status === "completed",
+    priority: priorityMap[task.priority] ?? "Normal",
+    sequence: task.sort_order ?? 0,
+  };
 }
 
 type Project = {
   id: string;
   name: string;
   description: string;
-  status: "Planning" | "Active" | "On Hold" | "Completed";
+  status: "Planning" | "Active" | "On Hold" | "Completed" | "Cancelled";
+  priority?: "low" | "normal" | "high" | "urgent";
   tasks: Task[];
-};
-type DatabaseProject = {
+};type DatabaseProject = {
   id: string;
   reference_number: string;
   name: string;
@@ -45,55 +66,145 @@ type DatabaseProject = {
   created_at: string;
   updated_at: string;
 };
+function convertDatabaseProject(
+  project: DatabaseProject,
+  tasks: Task[]
+): Project {
+  const statusMap: Record<
+    DatabaseProject["status"],
+    Project["status"]
+  > = {
+    planning: "Planning",
+    active: "Active",
+    on_hold: "On Hold",
+    completed: "Completed",
+    cancelled: "Cancelled",
+  };
+
+ return {
+  id: project.id,
+  name: project.name,
+  description: project.description ?? "",
+  status: statusMap[project.status],
+  priority: project.priority as Project["priority"],
+  tasks,
+};
+}
 type RelatedKnowledge = {
   id: string;
   title: string;
   projectIds: string[];
 };
 
-const STORAGE_KEY = "opossum-projects-v1";
-
-const initialProjects: Project[] = [
-  {
-    id: "demo-1",
-    name: "Opossum CORE",
-    description: "Build the foundation of the Opossum business ecosystem.",
-    status: "Active",
-   tasks: [
-  {
-    id: "task-1",
-    title: "Create the Projects workspace",
-    completed: true,
-    priority: "Normal",
-    sequence: 1,
-  },
-  {
-    id: "task-2",
-    title: "Build project and task management",
-    completed: false,
-    priority: "High",
-    sequence: 2,
-  },
-  {
-    id: "task-3",
-    title: "Plan persistent business data storage",
-    completed: false,
-    priority: "Normal",
-    sequence: 3,
-  },
-],
-  },
-  {
-    id: "demo-2",
-    name: "Fibonatree Business Development",
-    description: "Organize the planning and development of Fibonatree.",
-    status: "Planning",
-    tasks: [],
-  },
-];
 
 export default function ProjectsPage() {
-  const [projects, setProjects] = useState<Project[]>([]);
+  const [postgresWorkspaceProjects, setPostgresWorkspaceProjects] =
+  useState<Project[]>([]);
+
+const [postgresWorkspaceLoading, setPostgresWorkspaceLoading] =
+  useState(false);
+
+const [postgresWorkspaceError, setPostgresWorkspaceError] =
+  useState<string | null>(null);
+ useEffect(() => {
+  const controller = new AbortController();
+
+  async function loadPostgresWorkspace() {
+    setPostgresWorkspaceLoading(true);
+    setPostgresWorkspaceError(null);
+
+    try {
+      const workspaceId = DEVELOPMENT_WORKSPACE_ID;
+        "5f1aa8d6-b11a-48f9-a540-608f74e65a49";
+
+      const projectResponse = await fetch(
+        `/api/projects?workspaceId=${workspaceId}`,
+        {
+          credentials: "same-origin",
+          cache: "no-store",
+          signal: controller.signal,
+        }
+      );
+
+      if (!projectResponse.ok) {
+        throw new Error("Unable to load PostgreSQL projects.");
+      }
+
+      const projectData: {
+        projects: DatabaseProject[];
+      } = await projectResponse.json();
+
+      const convertedProjects = await Promise.all(
+        projectData.projects.map(async (project) => {
+          const taskResponse = await fetch(
+            `/api/tasks?workspaceId=${workspaceId}&projectId=${project.id}`,
+            {
+              credentials: "same-origin",
+              cache: "no-store",
+              signal: controller.signal,
+            }
+          );
+
+          if (!taskResponse.ok) {
+            throw new Error(
+              `Unable to load tasks for ${project.name}.`
+            );
+          }
+
+          const taskData: {
+            tasks: DatabaseTaskForWorkspace[];
+          } = await taskResponse.json();
+
+          const tasks = taskData.tasks
+       .map(convertDatabaseTask)
+.sort((a, b) => a.sequence - b.sequence)
+.map((task, index) => ({
+  ...task,
+  sequence: index + 1,
+}));
+
+          return convertDatabaseProject(project, tasks);
+        })
+      );
+
+
+        setPostgresWorkspaceProjects(convertedProjects);
+        console.table(
+  convertedProjects.map((project) => ({
+    Project: project.name,
+    Status: project.status,
+    Tasks: project.tasks.length,
+    Completed: project.tasks.filter((task) => task.completed).length,
+    Progress:
+      project.tasks.length === 0
+        ? "0%"
+        : `${Math.round(
+            (project.tasks.filter((task) => task.completed).length /
+              project.tasks.length) *
+              100
+          )}%`,
+  }))
+);
+
+    } catch (error) {
+      if (controller.signal.aborted) return;
+
+      setPostgresWorkspaceError(
+        error instanceof Error
+          ? error.message
+          : "Unable to load PostgreSQL workspace."
+      );
+    } finally {
+      if (!controller.signal.aborted) {
+        setPostgresWorkspaceLoading(false);
+      }
+    }
+  }
+
+  void loadPostgresWorkspace();
+
+  return () => controller.abort();
+}, []);
   const [databaseProjects, setDatabaseProjects] = useState<DatabaseProject[]>([]);
 const [databaseProjectsLoading, setDatabaseProjectsLoading] = useState(false);
 const [databaseProjectsError, setDatabaseProjectsError] = useState<string | null>(null);
@@ -115,11 +226,19 @@ const [savingDatabaseProject, setSavingDatabaseProject] =
   useState(false);
 
 const [editDatabaseProjectError, setEditDatabaseProjectError] =
-  useState<string | null>(null); 
+  useState<string | null>(null);
 const selectedDatabaseProject =
   databaseProjects.find(
     (project) => project.id === selectedDatabaseProjectId
   ) ?? null;
+ const workspaceProjects = databaseProjects.map((project) => ({
+  ...project,
+  displayStatus:
+    project.status === "on_hold"
+      ? "On Hold"
+      : project.status.charAt(0).toUpperCase() +
+        project.status.slice(1),
+}));
 useEffect(() => {
   const controller = new AbortController();
 
@@ -128,7 +247,7 @@ useEffect(() => {
     setDatabaseProjectsError(null);
 
     try {
-      const workspaceId = "5f1aa8d6-b11a-48f9-a540-608f74e65a49";
+    const workspaceId = DEVELOPMENT_WORKSPACE_ID;
 
       const response = await fetch(
         `/api/projects?workspaceId=${workspaceId}`,
@@ -175,7 +294,6 @@ useEffect(() => {
 }, []);
 const [knowledgeRecords, setKnowledgeRecords] = useState<RelatedKnowledge[]>([]);
   const [relationships, setRelationships] = useState<OpossumRelationship[]>([]);
-  const [loaded, setLoaded] = useState(false);
 
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -193,40 +311,6 @@ const [taskSortMode, setTaskSortMode] =
   useState<"sequence" | "priority">("sequence");
 
 useEffect(() => {
-  // Load Projects.
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-
-    if (saved) {
-const parsedProjects = (JSON.parse(saved) as Project[]).map((project) => ({
-  ...project,
-  tasks: (Array.isArray(project.tasks) ? project.tasks : []).map(
-    (task, index) => ({
-      ...task,
-      priority: isTaskPriority(task.priority) ? task.priority : "Normal",
-      sequence:
-        Number.isInteger(task.sequence) && task.sequence > 0
-          ? task.sequence
-          : index + 1,
-    })
-  ),
-}));
-
-Promise.resolve().then(() => {
-  setProjects(parsedProjects);
-});
-} else {
-  Promise.resolve().then(() => {
-    setProjects(initialProjects);
-  });
-}
-} catch (error) {
-  console.error("Could not load Opossum projects:", error);
-
-  Promise.resolve().then(() => {
-    setProjects(initialProjects);
-  });
-}
 // Migrate existing Knowledge-to-Projects links.
 try {
   const addedCount =
@@ -312,15 +396,7 @@ Promise.resolve().then(() => {
     });
   }
 
- Promise.resolve().then(() => {
-  setLoaded(true);
-});
 }, []);
-  useEffect(() => {
-    if (loaded) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(projects));
-    }
-  }, [projects, loaded]);
 
 async function createProject(event: React.FormEvent<HTMLFormElement>) {
   event.preventDefault();
@@ -331,7 +407,7 @@ async function createProject(event: React.FormEvent<HTMLFormElement>) {
   setCreateProjectError(null);
 
   try {
-    const workspaceId = "5f1aa8d6-b11a-48f9-a540-608f74e65a49";
+    const workspaceId = DEVELOPMENT_WORKSPACE_ID;
 
     const response = await fetch("/api/projects", {
       method: "POST",
@@ -379,145 +455,375 @@ async function createProject(event: React.FormEvent<HTMLFormElement>) {
   }
 }
 
-  function changeStatus(projectId: string, status: Project["status"]) {
-    setProjects((current) =>
-      current.map((project) =>
-        project.id === projectId ? { ...project, status } : project
-      )
-    );
+ async function changeStatus(
+  projectId: string,
+  status: Project["status"]
+) {
+  const project = postgresWorkspaceProjects.find(
+    (item) => item.id === projectId
+  );
+
+  if (!project) {
+    alert("Project not found.");
+    return;
   }
 
-function addTask(event: React.FormEvent<HTMLFormElement>) {
+  if (!project.priority) {
+    alert("Project priority is missing. Status was not changed.");
+    return;
+  }
+
+  const statusMap: Record<Project["status"], string> = {
+    Planning: "planning",
+    Active: "active",
+    "On Hold": "on_hold",
+    Completed: "completed",
+    Cancelled: "cancelled",
+  };
+
+  try {
+    const response = await fetch("/api/projects", {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        workspaceId: DEVELOPMENT_WORKSPACE_ID,
+        projectId,
+        name: project.name,
+        description: project.description,
+        status: statusMap[status],
+        priority: project.priority,
+      }),
+    });
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(
+        result.error || "Unable to update project status."
+      );
+    }
+
+    setPostgresWorkspaceProjects((current) =>
+      current.map((item) =>
+        item.id === projectId
+          ? { ...item, status }
+          : item
+      )
+    );
+  } catch (error) {
+    console.error("Unable to update project status:", error);
+
+    alert(
+      error instanceof Error
+        ? error.message
+        : "Unable to update project status."
+    );
+  }
+}
+
+async function addTask(event: React.FormEvent<HTMLFormElement>) {
   event.preventDefault();
 
   if (!newTask.trim() || !selectedProjectId) return;
 
-  const taskProject = projects.find(
-    (project) => project.id === selectedProjectId
+  const project = postgresWorkspaceProjects.find(
+    (item) => item.id === selectedProjectId
   );
 
-  const existingTasks = taskProject?.tasks ?? [];
+  if (!project) {
+    alert("Selected project not found.");
+    return;
+  }
 
-  const nextSequence =
-    existingTasks.reduce(
-      (highest, existingTask, index) =>
-        Math.max(
-          highest,
-          Number.isInteger(existingTask.sequence) &&
-            existingTask.sequence > 0
-            ? existingTask.sequence
-            : index + 1
-        ),
-      0
-    ) + 1;
+ const workspaceId = DEVELOPMENT_WORKSPACE_ID;
 
- const newTaskItem: Task = {
-  id: crypto.randomUUID(),
-  title: newTask.trim(),
-  completed: false,
-  priority: newTaskPriority,
-  sequence: nextSequence,
-};
+  const title = newTask.trim();
 
-  setProjects((current) =>
-    current.map((project) =>
-      project.id === selectedProjectId
-        ? {
-            ...project,
-            tasks: [...project.tasks, newTaskItem],
-          }
-        : project
-    )
-  );
+  try {
+    const response = await fetch("/api/tasks", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        workspaceId,
+        projectId: selectedProjectId,
+        title,
+        description: null,
+        status: "not_started",
+        priority: newTaskPriority.toLowerCase(),
+      }),
+    });
 
-  setNewTask("");
-  setNewTaskPriority("Normal");
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(
+        data.error ?? `Unable to create task. HTTP ${response.status}`
+      );
+    }
+
+    // Retrieve the saved tasks to preserve database IDs and ordering.
+    const tasksResponse = await fetch(
+      `/api/tasks?workspaceId=${workspaceId}&projectId=${selectedProjectId}`,
+      {
+        credentials: "same-origin",
+        cache: "no-store",
+      }
+    );
+
+    if (!tasksResponse.ok) {
+      throw new Error(
+        "Task was created, but the updated task list could not be loaded."
+      );
+    }
+
+    const tasksData: {
+      tasks: DatabaseTaskForWorkspace[];
+    } = await tasksResponse.json();
+
+    const updatedTasks = tasksData.tasks
+   .map(convertDatabaseTask)
+.sort((a, b) => a.sequence - b.sequence)
+.map((task, index) => ({
+  ...task,
+  sequence: index + 1,
+}));
+
+    setPostgresWorkspaceProjects((current) =>
+      current.map((item) =>
+        item.id === selectedProjectId
+          ? {
+              ...item,
+              tasks: updatedTasks,
+            }
+          : item
+      )
+    );
+
+    setNewTask("");
+    setNewTaskPriority("Normal");
+
+    console.log("Task created successfully in PostgreSQL.");
+  } catch (error) {
+    console.error("Task creation failed:", error);
+
+    alert(
+      error instanceof Error
+        ? error.message
+        : "Unable to create task."
+    );
+  }
 }
-function changeTaskPriority(
+async function changeTaskPriority(
   projectId: string,
   taskId: string,
   priority: TaskPriority
 ) {
-  setProjects((current) =>
-    current.map((project) =>
-      project.id === projectId
-        ? {
-            ...project,
-            tasks: project.tasks.map((task) =>
-              task.id === taskId
-                ? { ...task, priority }
-                : task
-            ),
-          }
-        : project
-    )
+  const workspaceId = DEVELOPMENT_WORKSPACE_ID;
+
+  const project = postgresWorkspaceProjects.find(
+    (item) => item.id === projectId
   );
-}
 
-function moveTask(
-  projectId: string,
-  taskId: string,
-  direction: -1 | 1
-) {
-  setProjects((current) =>
-    current.map((project) => {
-      if (project.id !== projectId) {
-        return project;
-      }
-
-      const orderedTasks = [...project.tasks].sort(
-        (a, b) => a.sequence - b.sequence
-      );
-
-      const currentIndex = orderedTasks.findIndex(
-        (task) => task.id === taskId
-      );
-
-      const targetIndex = currentIndex + direction;
-
-      if (
-        currentIndex < 0 ||
-        targetIndex < 0 ||
-        targetIndex >= orderedTasks.length
-      ) {
-        return project;
-      }
-
-      [orderedTasks[currentIndex], orderedTasks[targetIndex]] = [
-        orderedTasks[targetIndex],
-        orderedTasks[currentIndex],
-      ];
-
-      return {
-        ...project,
-        tasks: orderedTasks.map((task, index) => ({
-          ...task,
-          sequence: index + 1,
-        })),
-      };
-    })
+  const task = project?.tasks.find(
+    (item) => item.id === taskId
   );
-}
-  function toggleTask(projectId: string, taskId: string) {
-    setProjects((current) =>
+
+  if (!task) {
+    console.error("Task not found.");
+    return;
+  }
+
+  try {
+    const response = await fetch("/api/tasks", {
+      method: "PATCH",
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        workspaceId,
+        taskId,
+        title: task.title,
+        status: task.completed ? "completed" : "not_started",
+        priority: priority.toLowerCase(),
+      }),
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+
+      throw new Error(
+        `Unable to update task priority. HTTP ${response.status}: ${errorText}`
+      );
+    }
+
+    setPostgresWorkspaceProjects((current) =>
       current.map((project) =>
         project.id === projectId
           ? {
               ...project,
-              tasks: project.tasks.map((task) =>
-                task.id === taskId
-                  ? { ...task, completed: !task.completed }
-                  : task
+              tasks: project.tasks.map((existingTask) =>
+                existingTask.id === taskId
+                  ? { ...existingTask, priority }
+                  : existingTask
               ),
             }
           : project
       )
     );
+
+    console.log("Task priority updated in PostgreSQL.");
+  } catch (error) {
+    console.error("Task priority update failed:", error);
+
+    alert(
+      error instanceof Error
+        ? error.message
+        : "Unable to update task priority."
+    );
+  }
+}
+
+async function moveTask(
+  projectId: string,
+  taskId: string,
+  direction: -1 | 1
+) {
+  try {
+    const response = await fetch("/api/tasks/reorder", {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        workspaceId: "5f1aa8d6-b11a-48f9-a540-608f74e65a49",
+        projectId,
+        taskId,
+        direction,
+      }),
+    });
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(result.error || "Unable to reorder task.");
+    }
+
+    // Update the PostgreSQL-backed workspace state.
+    setPostgresWorkspaceProjects((current) =>
+      current.map((project) => {
+        if (project.id !== projectId) {
+          return project;
+        }
+
+        const orderById = new Map<string, number>(
+          result.tasks.map(
+            (task: { id: string; sort_order: number }) => [
+              task.id,
+              task.sort_order,
+            ]
+          )
+        );
+
+        return {
+          ...project,
+          tasks: project.tasks
+            .map((task) => ({
+              ...task,
+              sequence: orderById.get(task.id) ?? task.sequence,
+            }))
+            .sort((a, b) => a.sequence - b.sequence),
+        };
+      })
+    );
+  } catch (error) {
+    console.error("Unable to reorder task:", error);
+    alert(
+      error instanceof Error
+        ? error.message
+        : "Unable to reorder task."
+    );
+  }
+}
+async function toggleTask(projectId: string, taskId: string) {
+  const project = postgresWorkspaceProjects.find(
+    (item) => item.id === projectId
+  );
+
+  if (!project) {
+    console.error("Project not found.");
+    return;
   }
 
-  const selectedProject = projects.find(
-    (project) => project.id === selectedProjectId
+  const task = project.tasks.find(
+    (item) => item.id === taskId
   );
+
+  if (!task) {
+    console.error("Task not found.");
+    return;
+  }
+
+ const workspaceId = DEVELOPMENT_WORKSPACE_ID;
+
+  const newCompleted = !task.completed;
+
+  try {
+    const response = await fetch("/api/tasks", {
+      method: "PATCH",
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/json",
+      },
+     body: JSON.stringify({
+  workspaceId,
+  taskId,
+  title: task.title,
+  status: newCompleted ? "completed" : "not_started",
+  priority: task.priority.toLowerCase(),
+}),
+    });
+
+    if (!response.ok) {
+      throw new Error(
+        `Unable to update task. HTTP ${response.status}`
+      );
+    }
+
+    setPostgresWorkspaceProjects((current) =>
+      current.map((item) =>
+        item.id === projectId
+          ? {
+              ...item,
+              tasks: item.tasks.map((existingTask) =>
+                existingTask.id === taskId
+                  ? {
+                      ...existingTask,
+                      completed: newCompleted,
+                    }
+                  : existingTask
+              ),
+            }
+          : item
+      )
+    );
+
+    console.log("Task completion saved to PostgreSQL.");
+  } catch (error) {
+    console.error("Task update failed:", error);
+    alert("Unable to save task completion. Please try again.");
+  }
+}
+const displayedProjects = postgresWorkspaceProjects;
+
+const selectedProject = displayedProjects.find(
+  (project) => project.id === selectedProjectId
+);
   const taskPriorityRank: Record<TaskPriority, number> = {
   Urgent: 0,
   High: 1,
@@ -540,14 +846,13 @@ const visibleTasks = selectedProject
     })
   : [];
 
-  const activeCount = projects.filter(
-    (project) => project.status === "Active"
-  ).length;
+const activeCount = displayedProjects.filter(
+  (project) => project.status === "Active"
+).length;
 
-  const completedCount = projects.filter(
-    (project) => project.status === "Completed"
-  ).length;
-
+const completedCount = displayedProjects.filter(
+  (project) => project.status === "Completed"
+).length;
   return (
     <main className="min-h-screen bg-[#E2E8F0] px-6 py-10 text-[#292c27] sm:px-10">
       <div className="mx-auto max-w-6xl">
@@ -583,7 +888,7 @@ const visibleTasks = selectedProject
 
         <section className="grid grid-cols-1 gap-4 py-7 sm:grid-cols-3">
           {[
-            { label: "Total projects", value: projects.length },
+            { label: "Total projects", value: displayedProjects.length },
             { label: "Active projects", value: activeCount },
             { label: "Completed projects", value: completedCount },
           ].map((item) => (
@@ -638,7 +943,7 @@ const visibleTasks = selectedProject
              <button
   type="submit"
 className="rounded-xl bg-[#D88748] px-5 py-3 text-sm font-semibold text-[#263445] transition hover:bg-[#C47435] disabled:cursor-not-allowed disabled:opacity-50"
-  
+
 >
   {creatingProject ? "Creating Project..." : "Create Project"}
 </button>
@@ -847,11 +1152,18 @@ className="rounded-xl bg-[#D88748] px-5 py-3 text-sm font-semibold text-[#263445
 
       const data = await response.json();
 
-      if (!response.ok) {
-        throw new Error(
-          data.error || "Unable to update project."
-        );
-      }
+   if (!response.ok) {
+  const errorText = await response.text();
+
+  console.error("Tasks API response:", {
+    status: response.status,
+    body: errorText,
+  });
+
+  throw new Error(
+    `Unable to update task. HTTP ${response.status}: ${errorText}`
+  );
+}
 
       const updatedProject = data.project as DatabaseProject;
 
@@ -974,7 +1286,7 @@ className="rounded-xl bg-[#D88748] px-5 py-3 text-sm font-semibold text-[#263445
    onKeyDown={(event) => {
   if (event.key === "Enter" || event.key === " ") {
     event.preventDefault();
-   if (savingDatabaseProject) return; 
+   if (savingDatabaseProject) return;
 
     if (selectedDatabaseProjectId !== project.id) {
       setEditingDatabaseProject(false);
@@ -1019,21 +1331,25 @@ className="rounded-xl bg-[#D88748] px-5 py-3 text-sm font-semibold text-[#263445
             <div className="mb-5 flex items-center justify-between">
               <h2 className="text-lg font-semibold">Project workspace</h2>
               <span className="text-xs text-[#73776d]">
-                {projects.length} projects
-              </span>
-            </div>
+{displayedProjects.length} projects
+</span>
+</div>
 
-            {!loaded ? (
-              <p className="py-8 text-sm text-[#73776d]">
-                Loading projects…
-              </p>
-            ) : projects.length === 0 ? (
-              <p className="py-8 text-sm text-[#73776d]">
-                No projects yet. Select New Project to get started.
-              </p>
-            ) : (
+{postgresWorkspaceLoading ? (
+  <p className="py-8 text-sm text-[#73776d]">
+    Loading projects…
+  </p>
+) : postgresWorkspaceError ? (
+  <p className="py-8 text-sm text-red-600">
+    {postgresWorkspaceError}
+  </p>
+) : displayedProjects.length === 0 ? (
+  <p className="py-8 text-sm text-[#73776d]">
+    No projects yet. Select New Project to get started.
+  </p>
+) : (
               <div className="space-y-3">
-                {projects.map((project) => {
+                {displayedProjects.map((project) => {
                   const completed = project.tasks.filter(
                     (task) => task.completed
                   ).length;

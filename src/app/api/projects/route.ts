@@ -235,7 +235,16 @@ export async function POST(request: NextRequest) {
           owner_user_id
         )
         VALUES ($1, $2, NULL, $3, $4, $5)
-        RETURNING *
+        RETURNING
+  record_id AS id,
+  reference_number,
+  name,
+  description,
+  status,
+  priority,
+  owner_user_id,
+  created_at,
+  updated_at
         `,
         [
           recordId,
