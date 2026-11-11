@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+﻿import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { withTransaction } from "@/lib/database";
 import { getSessionCookie } from "@/lib/auth/sessionCookies";
@@ -31,7 +31,7 @@ function validateKnowledgeFields(input: Record<string, unknown>) {
     !title.trim() ||
     title.trim().length > 200
   ) {
-    return "Knowledge title must contain 1–200 characters.";
+    return "Knowledge title must contain 1â€“200 characters.";
   }
 
   if (
@@ -39,7 +39,7 @@ function validateKnowledgeFields(input: Record<string, unknown>) {
     !category.trim() ||
     category.trim().length > 100
   ) {
-    return "Knowledge category must contain 1–100 characters.";
+    return "Knowledge category must contain 1â€“100 characters.";
   }
 
   if (
@@ -80,7 +80,7 @@ async function parseBody(request: NextRequest) {
   }
 }
 
-// GET — Retrieve active Knowledge records.
+// GET â€” Retrieve active Knowledge records.
 export async function GET(request: NextRequest) {
   try {
     const session = await authenticate();
@@ -172,7 +172,7 @@ export async function GET(request: NextRequest) {
   }
 }
 
-// POST — Create a Knowledge record.
+// POST â€” Create a Knowledge record.
 export async function POST(request: NextRequest) {
   try {
     const session = await authenticate();
@@ -311,7 +311,7 @@ export async function POST(request: NextRequest) {
   }
 }
 
-// PATCH — Update an active Knowledge record.
+// PATCH â€” Update an active Knowledge record.
 export async function PATCH(request: NextRequest) {
   try {
     const session = await authenticate();
@@ -382,7 +382,8 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
-    const result = await db.query(
+    const result = await withTransaction(async (client) => {
+      return client.query(
       `
       UPDATE knowledge_records AS k
       SET
@@ -422,6 +423,7 @@ export async function PATCH(request: NextRequest) {
           : [],
       ]
     );
+    });
 
     if (result.rowCount === 0) {
       return NextResponse.json(
