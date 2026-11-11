@@ -124,7 +124,23 @@ export async function GET(request: NextRequest) {
         k.tags,
         k.created_at,
         k.updated_at,
-        r.lifecycle_status
+        r.lifecycle_status,
+        COALESCE(
+          (
+            SELECT json_agg(rel.target_record_id)
+            FROM opossum_relationships rel
+            INNER JOIN opossum_records target
+              ON target.workspace_id = rel.workspace_id
+             AND target.id = rel.target_record_id
+            WHERE rel.workspace_id = k.workspace_id
+              AND rel.source_record_id = k.record_id
+              AND rel.relationship_type = 'related_to'
+              AND target.module_key = 'projects'
+              AND target.record_type = 'project'
+              AND target.lifecycle_status = 'active'
+          ),
+          '[]'::json
+        ) AS "projectIds"
       FROM knowledge_records k
       INNER JOIN opossum_records r
         ON r.workspace_id = k.workspace_id

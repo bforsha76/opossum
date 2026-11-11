@@ -39,85 +39,108 @@ export default function KnowledgePage() {
   const [tagsInput, setTagsInput] = useState("");
 const [editingId, setEditingId] = useState<string | null>(null);
 const [recordToDelete, setRecordToDelete] = useState<string | null>(null);
-  useEffect(() => {
-    try {
-      const savedRecords = localStorage.getItem(STORAGE_KEY);
-
-      if (savedRecords) {
-  const parsedRecords = JSON.parse(savedRecords) as Partial<KnowledgeRecord>[];
-
-  const upgradedRecords: KnowledgeRecord[] = parsedRecords.map((record) => ({
-    id: record.id ?? crypto.randomUUID(),
-    title: record.title ?? "",
-    category: record.category ?? "Other",
-    description: record.description ?? "",
-    tags: record.tags ?? [],
-    projectIds: record.projectIds ?? [],
-    createdAt: record.createdAt ?? new Date().toISOString(),
-    updatedAt: record.updatedAt ?? record.createdAt ?? new Date().toISOString(),
-  }));
-
-Promise.resolve().then(() => {
-  setRecords(upgradedRecords);
-});
-
-localStorage.setItem(STORAGE_KEY, JSON.stringify(upgradedRecords));}
-    } catch (error) {
-      console.error("Could not load knowledge records:", error);
-    }
-  }, []);
 useEffect(() => {
-  let cancelled = false;
+  const controller = new AbortController();
 
-  Promise.resolve().then(() => {
-    if (cancelled) {
-      return;
-    }
-
+  async function loadKnowledge() {
     try {
-      const savedProjects = localStorage.getItem(
-        "opossum-projects-v1"
+      const workspaceId =
+        "5f1aa8d6-b11a-48f9-a540-608f74e65a49";
+
+      const response = await fetch(
+        `/api/knowledge?workspaceId=${workspaceId}`,
+        {
+          credentials: "same-origin",
+          cache: "no-store",
+          signal: controller.signal,
+        }
       );
 
-      if (!savedProjects) {
-        setProjects([]);
-        return;
+      if (!response.ok) {
+        throw new Error("Unable to load Knowledge records.");
       }
 
-      const parsedProjects: unknown = JSON.parse(savedProjects);
+      const data = await response.json();
 
-      if (!Array.isArray(parsedProjects)) {
-        setProjects([]);
-        return;
+      const loadedRecords: KnowledgeRecord[] = data.records.map(
+        (record: {
+          id: string;
+          title: string;
+          category: string;
+          description: string;
+          tags: string[];
+          projectIds?: string[];
+          created_at: string;
+          updated_at: string;
+        }) => ({
+          id: record.id,
+          title: record.title,
+          category: record.category,
+          description: record.description,
+          tags: record.tags ?? [],
+          projectIds: record.projectIds ?? [],
+          createdAt: record.created_at,
+          updatedAt: record.updated_at,
+        })
+      );
+
+      if (!controller.signal.aborted) {
+        setRecords(loadedRecords);
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        console.error("Knowledge loading error:", error);
+      }
+    }
+  }
+
+  void loadKnowledge();
+
+  return () => controller.abort();
+}, []);
+useEffect(() => {
+  const controller = new AbortController();
+
+  async function loadProjects() {
+    try {
+      const workspaceId =
+        "5f1aa8d6-b11a-48f9-a540-608f74e65a49";
+
+      const response = await fetch(
+        `/api/projects?workspaceId=${workspaceId}`,
+        {
+          credentials: "same-origin",
+          cache: "no-store",
+          signal: controller.signal,
+        }
+      );
+
+      if (!response.ok) {
+        throw new Error("Unable to load Projects.");
       }
 
-      const validProjects = parsedProjects
-        .filter(
-          (
-            project: unknown
-          ): project is { id: string; name: string } =>
-            typeof project === "object" &&
-            project !== null &&
-            "id" in project &&
-            typeof project.id === "string" &&
-            "name" in project &&
-            typeof project.name === "string"
-        )
-        .map((project) => ({
+      const data = await response.json();
+
+      const loadedProjects: ProjectOption[] = data.projects.map(
+        (project: { id: string; name: string }) => ({
           id: project.id,
           name: project.name,
-        }));
+        })
+      );
 
-      setProjects(validProjects);
+      if (!controller.signal.aborted) {
+        setProjects(loadedProjects);
+      }
     } catch (error) {
-      console.error("Could not load Opossum projects:", error);
-      setProjects([]);
+      if (!controller.signal.aborted) {
+        console.error("Projects loading error:", error);
+      }
     }
-  });
+  }
 
-  return () => {
-    cancelled = true;
-  };
+  void loadProjects();
+
+  return () => controller.abort();
 }, []);useEffect(() => {
   const hash = window.location.hash;
 
@@ -149,7 +172,7 @@ useEffect(() => {
     }
   });
 }, []);
-function saveRecord() {
+async function saveRecord() {
   const trimmedTitle = title.trim();
   const trimmedDescription = description.trim();
 
@@ -162,127 +185,104 @@ function saveRecord() {
     ...new Set(
       tagsInput
         .split(",")
-        .map((tag) => tag.trim())
+        .map((tag) => tag.trim().toLowerCase())
         .filter(Boolean)
-        .map((tag) => tag.toLowerCase())
     ),
   ];
 
-const now = new Date().toISOString();
-const recordId = editingId ?? crypto.randomUUID(); 
-
-  const updatedRecords: KnowledgeRecord[] = editingId
-    ? records.map((record) =>
-        record.id === editingId
-          ? {
-              ...record,
-              title: trimmedTitle,
-              category,
-              description: trimmedDescription,
-              tags,
-              projectIds: selectedProjectIds,
-              updatedAt: now,
-            }
-          : record
-      )
-    : [
-        {
-  id: recordId,
-          title: trimmedTitle,
-          category,
-          description: trimmedDescription,
-          tags,
-          projectIds: selectedProjectIds,
-          createdAt: now,
-          updatedAt: now,
-        },
-        ...records,
-      ];
+  const workspaceId =
+    "5f1aa8d6-b11a-48f9-a540-608f74e65a49";
 
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedRecords));
-    try {
-  syncKnowledgeProjectRelationships(recordId, selectedProjectIds);
-} catch (relationshipError) {
-  console.error(
-    "The record was saved, but its project relationships could not be synchronized:",
-    relationshipError
-  );
+    const response = await fetch("/api/knowledge", {
+      method: editingId ? "PATCH" : "POST",
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        workspaceId,
+        ...(editingId ? { knowledgeId: editingId } : {}),
+        title: trimmedTitle,
+        category,
+        description: trimmedDescription,
+        tags,
+      }),
+    });
 
-  alert(
-    "Your knowledge record was saved, but its project links could not be updated. Please edit the record and save again."
-  );
-}
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(
+        result.error ?? "Unable to save Knowledge record."
+      );
+    }
+
+    const refreshResponse = await fetch(
+      `/api/knowledge?workspaceId=${workspaceId}`,
+      {
+        credentials: "same-origin",
+        cache: "no-store",
+      }
+    );
+
+    if (!refreshResponse.ok) {
+      throw new Error(
+        "Record saved, but the Knowledge list could not be refreshed."
+      );
+    }
+
+    const data = await refreshResponse.json();
+
+    const updatedRecords: KnowledgeRecord[] = data.records.map(
+      (record: {
+        id: string;
+        title: string;
+        category: string;
+        description: string;
+        tags: string[];
+        projectIds?: string[];
+        created_at: string;
+        updated_at: string;
+      }) => ({
+        id: record.id,
+        title: record.title,
+        category: record.category,
+        description: record.description,
+        tags: record.tags ?? [],
+        projectIds: record.projectIds ?? [],
+        createdAt: record.created_at,
+        updatedAt: record.updated_at,
+      })
+    );
+
     setRecords(updatedRecords);
-    setEditingId(null);
-    setTitle("");
-    setCategory("Procedures");
-    setDescription("");
-    setTagsInput("");
-        setSelectedProjectIds([]);
+    cancelEdit();
   } catch (error) {
-    console.error("Could not save knowledge record:", error);
-    alert("The record could not be saved. Please try again.");
+    console.error("Knowledge save error:", error);
+
+    alert(
+      error instanceof Error
+        ? error.message
+        : "Unable to save Knowledge record."
+    );
   }
 }
 
 
- function editRecord(record: KnowledgeRecord) {
+function editRecord(record: KnowledgeRecord) {
   setEditingId(record.id);
   setTitle(record.title);
   setCategory(record.category);
   setDescription(record.description);
   setTagsInput((record.tags ?? []).join(", "));
-let projectIds: string[] = [];
-
-try {
-  projectIds = getRelationshipsForRecord({
-    module: "knowledge",
-    recordId: record.id,
-  })
-    .filter(
-      (relationship) =>
-        relationship.relationshipType === "related_to" &&
-        relationship.source.module === "knowledge" &&
-        relationship.source.recordId === record.id &&
-        relationship.target.module === "projects"
-    )
-    .map((relationship) => relationship.target.recordId);
-} catch (error) {
-  console.error(
-    "Could not load shared project relationships:",
-    error
-  );
-}
-
-// Fall back to the legacy field for records not yet migrated.
-if (projectIds.length === 0) {
-  const legacyProjectIds = Array.isArray(record.projectIds)
-    ? record.projectIds.filter(
-        (projectId) => typeof projectId === "string"
-      )
-    : [];
-
-  projectIds = legacyProjectIds;
-
-  // Migrate any legacy links encountered during editing.
-  if (legacyProjectIds.length > 0) {
-    try {
-      syncKnowledgeProjectRelationships(
-        record.id,
-        legacyProjectIds
-      );
-    } catch (error) {
-      console.error(
-        "Could not migrate legacy project relationships:",
-        error
-      );
-    }
-  }
-}
-
-setSelectedProjectIds(projectIds);
+  setSelectedProjectIds(record.projectIds ?? []);
   setRecordToDelete(null);
+
+  window.scrollTo({
+    top: 0,
+    behavior: "smooth",
+  });
 }
 
   function cancelEdit() {
@@ -554,15 +554,14 @@ const sortedRecords = [...filteredRecords].sort((a, b) => {
   Export Backup
 </button>
 
-<label className="cursor-pointer rounded-xl border border-[#deded3] bg-white px-4 py-2.5 text-sm font-semibold text-[#485443] transition hover:bg-[#f6f5f0]">
-  Import Backup
-  <input
-    type="file"
-    accept=".json,application/json"
-    onChange={importKnowledge}
-    className="hidden"
-  />
-</label>
+<button
+  type="button"
+  disabled
+  title="Database import will be available in a future update."
+  className="cursor-not-allowed rounded-xl border border-[#deded3] bg-gray-100 px-4 py-2.5 text-sm font-semibold text-gray-400"
+>
+  Import Backup (Coming Soon)
+</button>
     </div>
 
         <input
@@ -709,9 +708,9 @@ const sortedRecords = [...filteredRecords].sort((a, b) => {
           className="flex cursor-pointer items-center gap-3 rounded-xl border border-[#deded3] bg-white p-3 transition hover:bg-[#f6f5f0]"
         >
           <input
-            type="checkbox"
-            checked={selectedProjectIds.includes(project.id)}
-            onChange={(event) => {
+type="checkbox"
+disabled
+checked={selectedProjectIds.includes(project.id)}            onChange={(event) => {
               setSelectedProjectIds((current) =>
                 event.target.checked
                   ? [...new Set([...current, project.id])]
@@ -799,43 +798,28 @@ const sortedRecords = [...filteredRecords].sort((a, b) => {
                       {record.category}
                     </span>
                   </div>
-      {relationships.some(
-  (relationship) =>
-    relationship.relationshipType === "related_to" &&
-    relationship.source.module === "knowledge" &&
-    relationship.source.recordId === record.id &&
-    relationship.target.module === "projects"
-) && (
+{record.projectIds.length > 0 && (
   <div className="mt-3 flex flex-wrap items-center gap-2">
     <span className="text-xs font-semibold text-[#485443]">
       Related Projects:
     </span>
 
-    {relationships
-      .filter(
-        (relationship) =>
-          relationship.relationshipType === "related_to" &&
-          relationship.source.module === "knowledge" &&
-          relationship.source.recordId === record.id &&
-          relationship.target.module === "projects"
-      )
-      .map((relationship) => {
-        const project = projects.find(
-          (item) => item.id === relationship.target.recordId
-        );
+    {record.projectIds.map((projectId) => {
+      const project = projects.find(
+        (item) => item.id === projectId
+      );
 
-        return project ? (
-          <span
-            key={relationship.id}
-            className="rounded-full border border-[#deded3] bg-[#f6f5f0] px-3 py-1 text-xs text-[#485443]"
-          >
-            {project.name}
-          </span>
-        ) : null;
-      })}
+      return (
+        <span
+          key={projectId}
+          className="rounded-full border border-[#deded3] bg-[#f6f5f0] px-3 py-1 text-xs text-[#485443]"
+        >
+          {project?.name ?? "Project unavailable"}
+        </span>
+      );
+    })}
   </div>
 )}
-
                   <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-[#696d62]">
                     {record.description}
                   </p>
@@ -878,37 +862,14 @@ const sortedRecords = [...filteredRecords].sort((a, b) => {
     Edit
   </button>
 
-  {recordToDelete === record.id ? (
-    <div className="flex flex-wrap items-center gap-2">
-      <span className="text-sm text-red-700">
-        Delete this record?
-      </span>
-
-      <button
-        type="button"
-        onClick={() => deleteRecord(record.id)}
-        className="rounded-lg bg-red-700 px-4 py-2 text-sm font-medium text-white transition hover:bg-red-800"
-      >
-        Yes, Delete
-      </button>
-
-      <button
-        type="button"
-        onClick={() => setRecordToDelete(null)}
-        className="rounded-lg border border-[#deded3] bg-white px-4 py-2 text-sm font-medium text-[#485443] transition hover:bg-[#f6f5f0]"
-      >
-        Cancel
-      </button>
-    </div>
-  ) : (
-    <button
-      type="button"
-      onClick={() => setRecordToDelete(record.id)}
-      className="rounded-lg border border-red-200 bg-white px-4 py-2 text-sm font-medium text-red-700 transition hover:bg-red-50"
-    >
-      Delete
-    </button>
-  )}
+ <button
+  type="button"
+  disabled
+  title="Record archiving and deletion are not yet available."
+  className="cursor-not-allowed rounded-lg border border-[#deded3] bg-gray-100 px-4 py-2 text-sm font-medium text-gray-400"
+>
+  Archive (Coming Soon)
+</button>
 </div>
                 </article>
               ))}
