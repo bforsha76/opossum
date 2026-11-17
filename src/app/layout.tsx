@@ -30,10 +30,12 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full">
-        <div className="min-h-screen bg-[#f6f5f0] md:flex">
+        <div className="min-h-screen bg-[#071525] md:flex">
           <OpossumSidebar />
 
-          <div className="min-w-0 flex-1">{children}</div>
+          <div className="min-w-0 flex-1 bg-[#071525]">
+  {children}
+</div>
         </div>
       </body>
     </html>

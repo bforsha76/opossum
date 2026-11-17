@@ -1,6 +1,7 @@
 "use client";
 const DEVELOPMENT_WORKSPACE_ID =
   "5f1aa8d6-b11a-48f9-a540-608f74e65a49";
+  import { useSearchParams } from "next/navigation";
 import ProjectTasks from "@/components/projects/ProjectTasks";
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -18,16 +19,16 @@ type Task = {
   completed: boolean;
   priority: TaskPriority;
   sequence: number;
+  dueDate: string | null;
 };
-
 type DatabaseTaskForWorkspace = {
   id: string;
   title: string;
   status: string;
   priority: string;
   sort_order: number | null;
+  due_date: string | null;
 };
-
 function convertDatabaseTask(
   task: DatabaseTaskForWorkspace
 ): Task {
@@ -44,6 +45,7 @@ function convertDatabaseTask(
     completed: task.status === "completed",
     priority: priorityMap[task.priority] ?? "Normal",
     sequence: task.sort_order ?? 0,
+    dueDate: task.due_date ?? null,
   };
 }
 
@@ -54,13 +56,15 @@ type Project = {
   status: "Planning" | "Active" | "On Hold" | "Completed" | "Cancelled";
   priority?: "low" | "normal" | "high" | "urgent";
   tasks: Task[];
-};type DatabaseProject = {
+};type WorkflowStage = "planning" | "design" | "execution" | "review" | "completed";
+type DatabaseProject = {
   id: string;
   reference_number: string;
   name: string;
   description: string | null;
   status: "planning" | "active" | "on_hold" | "completed" | "cancelled";
   priority: string;
+  workflow_stage: WorkflowStage;
   lifecycle_status: string;
   owner_user_id: string;
   created_at: string;
@@ -96,8 +100,10 @@ type RelatedKnowledge = {
   projectIds: string[];
 };
 
-
 export default function ProjectsPage() {
+  const [portfolioView, setPortfolioView] = useState<"board" | "table">("board");
+  const [portfolioSearch, setPortfolioSearch] = useState("");
+  const [portfolioPriority, setPortfolioPriority] = useState("all");
   const [postgresWorkspaceProjects, setPostgresWorkspaceProjects] =
   useState<Project[]>([]);
 
@@ -206,6 +212,9 @@ const [postgresWorkspaceError, setPostgresWorkspaceError] =
   return () => controller.abort();
 }, []);
   const [databaseProjects, setDatabaseProjects] = useState<DatabaseProject[]>([]);
+  const [movingProjectId, setMovingProjectId] = useState<string | null>(null);
+  const [draggedProjectId, setDraggedProjectId] = useState<string | null>(null);
+  const [workflowError, setWorkflowError] = useState<string | null>(null);
 const [databaseProjectsLoading, setDatabaseProjectsLoading] = useState(false);
 const [databaseProjectsError, setDatabaseProjectsError] = useState<string | null>(null);
 const [selectedDatabaseProjectId, setSelectedDatabaseProjectId] =
@@ -293,20 +302,40 @@ useEffect(() => {
   return () => controller.abort();
 }, []);
 const [knowledgeRecords, setKnowledgeRecords] = useState<RelatedKnowledge[]>([]);
-  const [relationships, setRelationships] = useState<OpossumRelationship[]>([]);
 
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [showForm, setShowForm] = useState(false);
+const [relationships, setRelationships] = useState<OpossumRelationship[]>([]);
+const [name, setName] = useState("");
+const [description, setDescription] = useState("");
+
+const [showForm, setShowForm] = useState(false);
+  const [quickTaskRequested, setQuickTaskRequested] = useState(false);
+
 const [creatingProject, setCreatingProject] = useState(false);
-const [createProjectError, setCreateProjectError] = useState<string | null>(null);
-  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(
-    null
-  );
-  const [newTask, setNewTask] = useState("");
-  const [newTaskPriority, setNewTaskPriority] =
-  useState<TaskPriority>("Normal");
 
+const [createProjectError, setCreateProjectError] =
+  useState<string | null>(null);
+
+const [selectedProjectId, setSelectedProjectId] =
+  useState<string | null>(null);
+
+const [newTask, setNewTask] = useState("");
+
+const [newTaskPriority, setNewTaskPriority] =
+  useState<TaskPriority>("Normal");
+const [newTaskDueDate, setNewTaskDueDate] = useState("");
+useEffect(() => {
+  const params = new URLSearchParams(window.location.search);
+
+  if (params.get("action") === "new-project") {
+    setShowForm(true);
+  }
+  if (params.get("action") === "new-task") {
+    setQuickTaskRequested(true);
+    window.setTimeout(() => {
+      document.getElementById("project-workspace")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 150);
+  }
+}, []);
 const [taskSortMode, setTaskSortMode] =
   useState<"sequence" | "priority">("sequence");
 
@@ -548,15 +577,15 @@ async function addTask(event: React.FormEvent<HTMLFormElement>) {
       headers: {
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({
-        workspaceId,
-        projectId: selectedProjectId,
-        title,
-        description: null,
-        status: "not_started",
-        priority: newTaskPriority.toLowerCase(),
-      }),
-    });
+body: JSON.stringify({
+  workspaceId,
+  projectId: selectedProjectId,
+  title,
+  description: null,
+  status: "not_started",
+  priority: newTaskPriority.toLowerCase(),
+  dueDate: newTaskDueDate || null,
+}),    });
 
     const data = await response.json();
 
@@ -606,6 +635,7 @@ async function addTask(event: React.FormEvent<HTMLFormElement>) {
 
     setNewTask("");
     setNewTaskPriority("Normal");
+    setNewTaskDueDate("");
 
     console.log("Task created successfully in PostgreSQL.");
   } catch (error) {
@@ -615,6 +645,78 @@ async function addTask(event: React.FormEvent<HTMLFormElement>) {
       error instanceof Error
         ? error.message
         : "Unable to create task."
+    );
+  }
+}
+async function changeTaskDueDate(
+  projectId: string,
+  taskId: string,
+  dueDate: string
+) {
+  const project = postgresWorkspaceProjects.find(
+    (item) => item.id === projectId
+  );
+
+  const task = project?.tasks.find(
+    (item) => item.id === taskId
+  );
+
+  if (!task) {
+    alert("Task not found.");
+    return;
+  }
+
+  try {
+    const response = await fetch("/api/tasks", {
+      method: "PATCH",
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        workspaceId: DEVELOPMENT_WORKSPACE_ID,
+        taskId,
+        title: task.title,
+        status: task.completed ? "completed" : "not_started",
+        priority: task.priority.toLowerCase(),
+        dueDate: dueDate || null,
+      }),
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(
+        data.error || "Unable to update task due date."
+      );
+    }
+
+    setPostgresWorkspaceProjects((current) =>
+      current.map((project) =>
+        project.id === projectId
+          ? {
+              ...project,
+              tasks: project.tasks.map((existingTask) =>
+                existingTask.id === taskId
+                  ? {
+                      ...existingTask,
+                      dueDate: dueDate || null,
+                    }
+                  : existingTask
+              ),
+            }
+          : project
+      )
+    );
+
+    console.log("Task due date updated in PostgreSQL.");
+  } catch (error) {
+    console.error("Unable to update task due date:", error);
+
+    alert(
+      error instanceof Error
+        ? error.message
+        : "Unable to update task due date."
     );
   }
 }
@@ -853,8 +955,137 @@ const activeCount = displayedProjects.filter(
 const completedCount = displayedProjects.filter(
   (project) => project.status === "Completed"
 ).length;
+  const portfolioProjects = databaseProjects.filter((project) => {
+    const search = portfolioSearch.trim().toLowerCase();
+    return (portfolioPriority === "all" || project.priority === portfolioPriority) &&
+      (!search || `${project.name} ${project.reference_number} ${project.description ?? ""}`.toLowerCase().includes(search));
+  });
+  const stageDefinitions: { key: WorkflowStage; label: string; caption: string }[] = [
+    { key: "planning", label: "Planning", caption: "Scoping and preparation" },
+    { key: "design", label: "Design", caption: "Concepts and approvals" },
+    { key: "execution", label: "Execution", caption: "Active project delivery" },
+    { key: "review", label: "Review", caption: "Validation and handoff" },
+    { key: "completed", label: "Completed", caption: "Workflow finished" },
+  ];
+  function portfolioStage(project: DatabaseProject): WorkflowStage {
+    return stageDefinitions.some((stage) => stage.key === project.workflow_stage)
+      ? project.workflow_stage : "planning";
+  }
+  async function moveProjectStage(projectId: string, nextStage: WorkflowStage) {
+    const project = databaseProjects.find((item) => item.id === projectId);
+    if (!project || movingProjectId || portfolioStage(project) === nextStage) return;
+    setMovingProjectId(projectId);
+    setWorkflowError(null);
+    try {
+      const response = await fetch("/api/projects", {
+        method: "PATCH", credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ workspaceId: DEVELOPMENT_WORKSPACE_ID, projectId, workflowStage: nextStage }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.project) throw new Error(data.error || "Unable to move project.");
+      setDatabaseProjects((current) => current.map((item) => item.id === projectId ? { ...item, workflow_stage: data.project.workflow_stage } : item));
+    } catch (error) {
+      setWorkflowError(error instanceof Error ? error.message : "Unable to move project.");
+    } finally {
+      setMovingProjectId(null);
+      setDraggedProjectId(null);
+    }
+  }
+  const projectTaskMap = new Map(postgresWorkspaceProjects.map((project) => [project.id, project.tasks]));
+  const attentionCount = databaseProjects.filter((project) => project.status === "on_hold" || project.priority === "urgent").length;
+  const activePortfolioCount = databaseProjects.filter((project) => project.status === "active").length;
+  const completedPortfolioCount = databaseProjects.filter((project) => portfolioStage(project) === "completed").length;
+  const todayISO = new Date().toLocaleDateString("sv-SE");
+  const overduePortfolioCount = databaseProjects.filter((project) =>
+    (projectTaskMap.get(project.id) ?? []).some((task) => !task.completed && task.dueDate && task.dueDate.slice(0, 10) < todayISO)
+  ).length;
+  const statusNames: Record<DatabaseProject["status"], string> = {
+    planning: "Planning", active: "Active", on_hold: "On hold", completed: "Completed", cancelled: "Cancelled",
+  };
+  const priorityColors: Record<string, string> = {
+    urgent: "#FB7185", high: "#FBBF24", normal: "#93C5FD", low: "#94A3B8",
+  };
+  const projectCard = (project: DatabaseProject) => {
+    const tasks = projectTaskMap.get(project.id) ?? [];
+    const done = tasks.filter((task) => task.completed).length;
+    const progress = tasks.length ? Math.round(done / tasks.length * 100) : 0;
+    const overdue = tasks.filter((task) => !task.completed && task.dueDate && task.dueDate.slice(0, 10) < todayISO).length;
+    return (
+      <article key={project.id} draggable={movingProjectId === null} onDragStart={(event) => { event.dataTransfer.setData("text/plain", project.id); event.dataTransfer.effectAllowed = "move"; setDraggedProjectId(project.id); }} onDragEnd={() => setDraggedProjectId(null)} className="group rounded-2xl border border-[#365B80] bg-[#193653] p-4 shadow-[0_8px_20px_rgba(0,0,0,0.18)] transition-[background-color,border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:border-[#60A5FA] hover:bg-[#1D3D5D] hover:shadow-[0_0_0_1px_rgba(96,165,250,0.18),0_0_22px_rgba(96,165,250,0.17),0_12px_24px_rgba(0,0,0,0.22)] focus-within:border-[#60A5FA] focus-within:shadow-[0_0_0_1px_rgba(96,165,250,0.16),0_0_18px_rgba(96,165,250,0.12)]">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-semibold tracking-[0.13em] text-[#82B9F5]">{project.reference_number}</span>
+          <span className="rounded-full border px-2 py-1 text-[10px] font-bold uppercase tracking-wide" style={{ color: priorityColors[project.priority] ?? "#93C5FD", borderColor: `${priorityColors[project.priority] ?? "#93C5FD"}55`, backgroundColor: `${priorityColors[project.priority] ?? "#93C5FD"}14` }}>{project.priority}</span>
+        </div>
+        <h3 className="mt-3 break-words text-base font-semibold text-[#EDF5FF]">{project.name}</h3>
+        <p className="mt-2 line-clamp-2 min-h-10 text-xs leading-5 text-[#9DB6CD]">{project.description || "No description provided."}</p>
+        <div className="mt-4 flex items-center justify-between text-xs text-[#AFC7DC]"><span>{done} / {tasks.length} tasks</span><span className="font-semibold text-[#D8EBFF]">{progress}%</span></div>
+        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#29445F]"><div className="h-full rounded-full bg-[#60A5FA]" style={{ width: `${progress}%` }} /></div>
+        <label className="mt-3 flex items-center justify-between gap-2 text-xs text-[#AFC7DC]">Move to stage
+          <select aria-label={`Workflow stage for ${project.name}`} disabled={movingProjectId !== null} value={portfolioStage(project)} onChange={(event) => void moveProjectStage(project.id, event.target.value as WorkflowStage)} className="max-w-[155px] rounded-lg border border-[#355979] bg-[#0A1C30] px-2 py-2 text-xs text-[#D8EBFF] disabled:opacity-50">
+            {stageDefinitions.map((stage) => <option key={stage.key} value={stage.key}>{stage.label}</option>)}
+          </select>
+        </label>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#284663] pt-3">
+          <span className="text-[11px] text-[#A7BFD4]">{statusNames[project.status]}{overdue > 0 ? ` · ${overdue} overdue` : ""}</span>
+          <Link href={`/projects/${project.id}`} className="rounded-lg border border-[#477BAF] bg-[#1B446B] px-3 py-2 text-xs font-semibold text-[#D7ECFF] transition hover:bg-[#255987]">Open workspace →</Link>
+        </div>
+      </article>
+    );
+  };
   return (
-    <main className="min-h-screen bg-[#E2E8F0] px-6 py-10 text-[#292c27] sm:px-10">
+    <main className="min-h-screen bg-[#071525] px-4 py-8 text-[#E8F2FF] sm:px-8">
+      <div className="mx-auto max-w-[1600px]">
+        <header className="flex flex-wrap items-center justify-between gap-5 border-b border-[#244A6A] pb-7">
+          <div>
+            <Link href="/" className="text-sm font-medium text-[#9FC9EC] hover:text-white">← Back to CORE</Link>
+            <p className="mt-6 text-xs font-semibold uppercase tracking-[0.23em] text-[#60A5FA]">◈ OPOSSUM CORE / MODULE 01</p>
+            <h1 className="mt-2 text-4xl font-semibold tracking-tight">Projects</h1>
+            <p className="mt-3 text-sm text-[#A5BFD6]">Your portfolio, workflows, and project operations in one place.</p>
+            <div className="mt-4 h-1 w-28 rounded-full bg-gradient-to-r from-[#60A5FA] to-transparent" />
+          </div>
+          <button type="button" onClick={() => { setShowForm(true); document.getElementById("legacy-project-tools")?.scrollIntoView({ behavior: "smooth" }); }} className="rounded-xl bg-[#60A5FA] px-5 py-3 text-sm font-bold text-[#071525] transition hover:bg-[#93C5FD]">+ New Project</button>
+        </header>
+        <section className="mt-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Portfolio metrics">
+          {[
+            { label: "Total projects", value: databaseProjects.length },
+            { label: "Active projects", value: activePortfolioCount },
+            { label: "Needs attention", value: attentionCount + overduePortfolioCount },
+            { label: "Completed workflows", value: completedPortfolioCount },
+          ].map((metric) => <div key={metric.label} className="rounded-2xl border border-[#294B6C] bg-[#10263E] p-5 shadow-[inset_0_3px_0_rgba(96,165,250,0.45)]"><p className="text-sm text-[#A9C3D9]">{metric.label}</p><p className="mt-3 text-3xl font-semibold text-white">{databaseProjectsLoading ? "…" : metric.value}</p></div>)}
+        </section>
+        <section className="mt-8 rounded-2xl border border-[#294B6C] bg-[#0C2036] p-4 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#60A5FA]">Project portfolio</p><h2 className="mt-1 text-xl font-semibold">Workflow board</h2></div>
+            <div className="inline-flex rounded-xl border border-[#355979] bg-[#0A1C30] p-1" role="group" aria-label="Portfolio view">
+              <button type="button" onClick={() => setPortfolioView("board")} aria-pressed={portfolioView === "board"} className={`rounded-lg px-4 py-2 text-xs font-semibold ${portfolioView === "board" ? "bg-[#60A5FA] text-[#071525]" : "text-[#AAC6DF]"}`}>Board</button>
+              <button type="button" onClick={() => setPortfolioView("table")} aria-pressed={portfolioView === "table"} className={`rounded-lg px-4 py-2 text-xs font-semibold ${portfolioView === "table" ? "bg-[#60A5FA] text-[#071525]" : "text-[#AAC6DF]"}`}>Table</button>
+            </div>
+          </div>
+          <div className="mt-5 flex flex-wrap gap-3">
+            <input aria-label="Search projects" value={portfolioSearch} onChange={(event) => setPortfolioSearch(event.target.value)} placeholder="Search projects or reference numbers…" className="min-w-0 flex-1 rounded-xl border border-[#355979] bg-[#112B45] px-4 py-3 text-sm text-white placeholder:text-[#8BAAC5] focus:border-[#60A5FA] focus:outline-none" />
+            <select aria-label="Filter by priority" value={portfolioPriority} onChange={(event) => setPortfolioPriority(event.target.value)} className="rounded-xl border border-[#355979] bg-[#112B45] px-4 py-3 text-sm text-white"><option value="all">All priorities</option><option value="urgent">Urgent</option><option value="high">High</option><option value="normal">Normal</option><option value="low">Low</option></select>
+          </div>
+          <p className="mt-4 rounded-lg border border-[#355979] bg-[#102A43] px-4 py-3 text-xs leading-5 text-[#AFC8DE]">Drag a project card to another column, or use its stage selector. Changes are saved in PostgreSQL. Workflow stage is independent of project status; milestone-driven suggestions will be added later.</p>
+          {workflowError && <p role="alert" className="mt-4 rounded-lg border border-rose-500/40 bg-rose-950/30 p-3 text-sm text-rose-200">{workflowError}</p>}
+          {databaseProjectsError ? <p role="alert" className="mt-5 text-sm text-[#FDA4AF]">{databaseProjectsError}</p> : databaseProjectsLoading ? <p className="mt-6 text-sm text-[#B5CEE4]">Loading projects…</p> : portfolioView === "board" ? (
+            <div className="mt-6 grid gap-4 xl:grid-cols-5 md:grid-cols-2">
+              {stageDefinitions.map((stage) => {
+                const stageProjects = portfolioProjects.filter((project) => portfolioStage(project) === stage.key);
+                return <section key={stage.key} onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = "move"; }} onDrop={(event) => { event.preventDefault(); const id = event.dataTransfer.getData("text/plain") || draggedProjectId; if (id) void moveProjectStage(id, stage.key); }} className={`min-w-0 rounded-2xl border bg-[#091C30] p-3 transition ${draggedProjectId ? "border-[#60A5FA]" : "border-[#284663]"}`}>
+                  <div className="mb-4 border-b border-[#284663] px-1 pb-3"><div className="flex items-center justify-between gap-2"><h3 className="text-sm font-semibold text-[#E5F1FF]">{stage.label}</h3><span className="rounded-full bg-[#1C3C5B] px-2 py-1 text-xs text-[#B6D5F1]">{stageProjects.length}</span></div><p className="mt-1 text-[11px] text-[#88A9C5]">{stage.caption}</p></div>
+                  <div className="space-y-3">{stageProjects.length ? stageProjects.map(projectCard) : <p className="rounded-xl border border-dashed border-[#2C4B69] px-3 py-8 text-center text-xs text-[#7799B6]">No projects</p>}</div>
+                </section>;
+              })}
+            </div>
+          ) : (
+            <div className="mt-6 overflow-x-auto rounded-xl border border-[#284663]"><table className="w-full min-w-[720px] text-left text-sm"><thead className="bg-[#142E49] text-xs uppercase tracking-wider text-[#A7C7E2]"><tr><th className="p-4">Project</th><th className="p-4">Stage</th><th className="p-4">Status</th><th className="p-4">Priority</th><th className="p-4">Progress</th><th className="p-4">Workspace</th></tr></thead><tbody>{portfolioProjects.map((project) => { const tasks = projectTaskMap.get(project.id) ?? []; const done = tasks.filter((task) => task.completed).length; return <tr key={project.id} className="border-t border-[#284663] text-[#E8F2FF]"><td className="p-4"><span className="block text-xs text-[#8ABAF1]">{project.reference_number}</span><span className="font-semibold">{project.name}</span></td><td className="p-4 capitalize">{portfolioStage(project)}</td><td className="p-4">{statusNames[project.status]}</td><td className="p-4 capitalize">{project.priority}</td><td className="p-4">{tasks.length ? Math.round(done / tasks.length * 100) : 0}%</td><td className="p-4"><Link href={`/projects/${project.id}`} className="font-semibold text-[#93C5FD] hover:underline">Open →</Link></td></tr>; })}</tbody></table>{portfolioProjects.length === 0 && <p className="p-6 text-sm text-[#A7C7E2]">No matching projects.</p>}</div>
+          )}
+        </section>
+        <details id="legacy-project-tools" className="mt-8 rounded-2xl border border-[#355979] bg-[#10263E] p-4 sm:p-6" open={showForm || quickTaskRequested}>
+          <summary className="cursor-pointer text-base font-semibold text-[#D8ECFF]">Project management tools · Create, edit, and manage tasks</summary>
+          <div className="mt-5 rounded-2xl bg-[#E2E8F0] p-5 text-[#292c27] sm:p-7">
+
       <div className="mx-auto max-w-6xl">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-[#deded4] pb-6">
           <div>
@@ -1308,10 +1539,17 @@ className="rounded-xl bg-[#D88748] px-5 py-3 text-sm font-semibold text-[#263445
                 {project.reference_number}
               </p>
 
-              <h3 className="mt-1 font-semibold">
-                {project.name}
-              </h3>
+<h3 className="mt-1 font-semibold">
+  {project.name}
+</h3>
 
+<Link
+  href={`/projects/${project.id}`}
+  onClick={(event) => event.stopPropagation()}
+  className="mt-3 inline-flex items-center rounded-lg bg-[#334E68] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#243B53]"
+>
+  Open Workspace →
+</Link>
               <p className="mt-1 text-sm text-[#73776d]">
                 {project.description || "No description provided."}
               </p>
@@ -1326,7 +1564,14 @@ className="rounded-xl bg-[#D88748] px-5 py-3 text-sm font-semibold text-[#263445
     </div>
   )}
 </section>
-        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[1.1fr_0.9fr]">
+        {quickTaskRequested && (
+          <div role="status" className="mb-5 rounded-xl border border-[#36A6A0] bg-[#E4F5F3] p-4 text-sm text-[#203A5E]">
+            <p className="font-semibold">Create a new task</p>
+            <p className="mt-1">Select a project in the Project workspace below, then use its Add a task form. Tasks must belong to a project.</p>
+            <button type="button" onClick={() => setQuickTaskRequested(false)} className="mt-2 underline underline-offset-2">Dismiss</button>
+          </div>
+        )}
+        <div id="project-workspace" className="grid scroll-mt-6 grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,0.75fr)_minmax(0,1.25fr)]">
           <section className="rounded-2xl border border-[#e3e2d9] bg-white p-5 sm:p-6">
             <div className="mb-5 flex items-center justify-between">
               <h2 className="text-lg font-semibold">Project workspace</h2>
@@ -1439,7 +1684,7 @@ className={`w-full cursor-pointer rounded-xl border p-4 text-left transition foc
             )}
           </section>
 
-          <section className="rounded-2xl border border-[#e3e2d9] bg-white p-5 sm:p-6">
+          <section className="min-w-0 rounded-2xl border border-[#e3e2d9] bg-white p-5 sm:p-6">
             {!selectedProject ? (
               <div className="py-10 text-center">
                 <p className="text-lg font-semibold">Project details</p>
@@ -1513,84 +1758,108 @@ className={`w-full cursor-pointer rounded-xl border p-4 text-left transition foc
       {visibleTasks.map((task, index) => (
         <div
           key={task.id}
-          className="rounded-xl bg-[#f7f7f3] p-3"
+          className="min-w-0 rounded-xl border border-[#e8e7df] bg-[#f7f7f3] p-3 sm:p-4"
         >
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-3">
-              <input
-                type="checkbox"
-                checked={task.completed}
-                onChange={() =>
-                  toggleTask(selectedProject.id, task.id)
-                }
-                className="mt-1 accent-[#52644b]"
-              />
+          {/* Controls occupy their own header, never the task title's width. */}
+          <div className="grid min-w-0 grid-cols-1 gap-3 border-b border-[#e5e5dc] pb-3 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center">
+            <span className="text-xs font-semibold text-[#527496]">
+              #{task.sequence}
+            </span>
 
+            <label className="flex min-w-0 flex-wrap items-center gap-2 text-xs font-medium text-[#68736b] sm:justify-center">
               <span
-                className={`text-sm ${
-                  task.completed
-                    ? "text-[#898b82] line-through"
-                    : "text-[#292c27]"
-                }`}
+                className={
+                  task.dueDate &&
+                  !task.completed &&
+                  task.dueDate.slice(0, 10) <
+                    new Date().toLocaleDateString("en-CA")
+                    ? "font-semibold text-red-700"
+                    : "text-[#68736b]"
+                }
               >
-                {task.title}
+                Due:
               </span>
-            </label>
-
-            <label className="flex items-center gap-2 text-xs font-medium text-[#73776d]">
-              Priority
-              <select
-                value={task.priority}
+              <input
+                type="date"
+                value={task.dueDate?.slice(0, 10) ?? ""}
                 onChange={(event) =>
-                  changeTaskPriority(
+                  void changeTaskDueDate(
                     selectedProject.id,
                     task.id,
-                    event.target.value as TaskPriority
+                    event.target.value
                   )
                 }
-                className="rounded-lg border border-[#deded4] bg-white px-2 py-1.5 text-sm text-[#292c27] outline-none focus:border-[#527496]"
-              >
-                <option value="Urgent">Urgent</option>
-                <option value="High">High</option>
-                <option value="Normal">Normal</option>
-                <option value="Low">Low</option>
-              </select>
+                aria-label={`Due date for ${task.title}`}
+                className="w-[135px] max-w-full rounded-md border border-[#deded4] bg-white px-2 py-1 text-xs outline-none focus:border-[#527496]"
+              />
             </label>
 
-            {taskSortMode === "sequence" && (
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-[#73776d]">
-                  #{task.sequence}
-                </span>
-
-                <button
-                  type="button"
-                  aria-label={`Move ${task.title} up`}
-                  title="Move up"
-                  disabled={index === 0}
-                  onClick={() =>
-                    moveTask(selectedProject.id, task.id, -1)
+            <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+              <label className="flex items-center gap-2 whitespace-nowrap text-xs font-medium text-[#73776d]">
+                Priority
+                <select
+                  value={task.priority}
+                  onChange={(event) =>
+                    changeTaskPriority(
+                      selectedProject.id,
+                      task.id,
+                      event.target.value as TaskPriority
+                    )
                   }
-                  className="rounded-lg border border-[#deded4] px-2 py-1 text-sm hover:bg-white disabled:cursor-not-allowed disabled:opacity-30"
+                  className="rounded-lg border border-[#deded4] bg-white px-2 py-1.5 text-sm text-[#292c27] outline-none focus:border-[#527496]"
                 >
-                  ↑
-                </button>
+                  <option value="Urgent">Urgent</option>
+                  <option value="High">High</option>
+                  <option value="Normal">Normal</option>
+                  <option value="Low">Low</option>
+                </select>
+              </label>
 
-                <button
-                  type="button"
-                  aria-label={`Move ${task.title} down`}
-                  title="Move down"
-                  disabled={index === visibleTasks.length - 1}
-                  onClick={() =>
-                    moveTask(selectedProject.id, task.id, 1)
-                  }
-                  className="rounded-lg border border-[#deded4] px-2 py-1 text-sm hover:bg-white disabled:cursor-not-allowed disabled:opacity-30"
-                >
-                  ↓
-                </button>
-              </div>
-            )}
+              {taskSortMode === "sequence" && (
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    aria-label={`Move ${task.title} up`}
+                    title="Move up"
+                    disabled={index === 0}
+                    onClick={() => moveTask(selectedProject.id, task.id, -1)}
+                    className="rounded-lg border border-[#deded4] bg-white px-2 py-1 text-sm hover:bg-[#eff1eb] disabled:cursor-not-allowed disabled:opacity-30"
+                  >
+                    ↑
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Move ${task.title} down`}
+                    title="Move down"
+                    disabled={index === visibleTasks.length - 1}
+                    onClick={() => moveTask(selectedProject.id, task.id, 1)}
+                    className="rounded-lg border border-[#deded4] bg-white px-2 py-1 text-sm hover:bg-[#eff1eb] disabled:cursor-not-allowed disabled:opacity-30"
+                  >
+                    ↓
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
+
+          {/* Task text gets the entire card width below the controls. */}
+          <label className="mt-3 flex min-w-0 cursor-pointer items-start gap-3">
+            <input
+              type="checkbox"
+              checked={task.completed}
+              onChange={() => toggleTask(selectedProject.id, task.id)}
+              className="mt-1 shrink-0 accent-[#52644b]"
+            />
+            <span
+              className={`min-w-0 flex-1 break-words text-sm leading-relaxed ${
+                task.completed
+                  ? "text-[#898b82] line-through"
+                  : "text-[#292c27]"
+              }`}
+            >
+              {task.title}
+            </span>
+          </label>
         </div>
       ))}
     </div>
@@ -1623,7 +1892,15 @@ className={`w-full cursor-pointer rounded-xl border p-4 text-left transition foc
       <option value="Low">Low</option>
     </select>
   </label>
-
+<label className="mt-3 block text-sm font-medium">
+  Due date (optional)
+  <input
+    type="date"
+    value={newTaskDueDate}
+    onChange={(event) => setNewTaskDueDate(event.target.value)}
+    className="mt-2 w-full rounded-xl border border-[#deded4] bg-white px-4 py-3 outline-none focus:border-[#527496]"
+  />
+</label>
   <button
     type="submit"
     className="mt-3 w-full rounded-xl bg-[#D88748] px-4 py-3 text-sm font-semibold text-[#263445] transition hover:bg-[#C47435]"
@@ -1636,9 +1913,10 @@ className={`w-full cursor-pointer rounded-xl border p-4 text-left transition foc
           </section>
         </div>
 
-        <footer className="mt-8 border-t border-[#deded4] pt-5 text-xs text-[#898b82]">
-          OPOSSUM CORE · PROJECTS MODULE · LOCAL PROTOTYPE
-        </footer>
+        <footer className="mt-8 border-t border-[#deded4] pt-5 text-xs text-[#898b82]">OPOSSUM CORE · PROJECTS MODULE · LOCAL PROTOTYPE</footer>
+          </div>
+        </div>
+        </details>
       </div>
     </main>
   );

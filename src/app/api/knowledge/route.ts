@@ -14,7 +14,114 @@ const uuidPattern =
 function validUuid(value: unknown): value is string {
   return typeof value === "string" && uuidPattern.test(value);
 }
+function validateProjectIds(value: unknown): string | null {
+  // Omitting projectIds preserves existing relationships.
+  if (value === undefined) {
+    return null;
+  }
 
+  if (!Array.isArray(value)) {
+    return "Project IDs must be provided as an array.";
+  }
+
+  if (value.length > 100) {
+    return "A Knowledge record cannot link to more than 100 Projects.";
+  }
+
+  if (!value.every(validUuid)) {
+    return "Every Project ID must be a valid UUID.";
+  }
+
+  if (new Set(value).size !== value.length) {
+    return "Duplicate Project IDs are not allowed.";
+  }
+
+  return null;
+}
+async function validateProjectRelationships(
+  client: import("pg").PoolClient,
+  workspaceId: string,
+  projectIds: string[]
+): Promise<void> {
+  if (projectIds.length === 0) {
+    return;
+  }
+
+const result = await client.query(
+  `
+  SELECT r.id
+  FROM opossum_records AS r
+  INNER JOIN projects AS p
+    ON p.workspace_id = r.workspace_id
+   AND p.record_id = r.id
+  WHERE r.workspace_id = $1
+    AND r.id = ANY($2::uuid[])
+    AND r.module_key = 'projects'
+    AND r.record_type = 'project'
+    AND r.lifecycle_status = 'active'
+  `,
+  [workspaceId, projectIds]
+);
+
+  if (result.rows.length !== projectIds.length) {
+    throw new Error(
+      "One or more selected Projects are invalid, inactive, or outside this workspace."
+    );
+  }
+}
+async function saveProjectRelationships(
+  client: import("pg").PoolClient,
+  workspaceId: string,
+  knowledgeId: string,
+  projectIds: string[]
+): Promise<void> {
+  // Validate every selected Project before modifying relationships.
+  await validateProjectRelationships(
+    client,
+    workspaceId,
+    projectIds
+  );
+
+  // Remove only Project relationships that are no longer selected.
+  await client.query(
+    `
+    DELETE FROM opossum_relationships AS rel
+    USING opossum_records AS target
+    WHERE rel.workspace_id = $1
+      AND rel.source_record_id = $2
+      AND rel.relationship_type = 'related_to'
+      AND target.workspace_id = rel.workspace_id
+      AND target.id = rel.target_record_id
+      AND target.module_key = 'projects'
+      AND target.record_type = 'project'
+      AND NOT (rel.target_record_id = ANY($3::uuid[]))
+    `,
+    [workspaceId, knowledgeId, projectIds]
+  );
+
+  // Create relationships for newly selected Projects.
+  for (const projectId of projectIds) {
+    await client.query(
+      `
+      INSERT INTO opossum_relationships (
+        workspace_id,
+        source_record_id,
+        target_record_id,
+        relationship_type
+      )
+      VALUES ($1, $2, $3, 'related_to')
+      ON CONFLICT (
+        workspace_id,
+        source_record_id,
+        target_record_id,
+        relationship_type
+      )
+      DO NOTHING
+      `,
+      [workspaceId, knowledgeId, projectId]
+    );
+  }
+}
 async function authenticate() {
   const token = await getSessionCookie();
 
@@ -193,8 +300,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { workspaceId, title, category, description, tags } =
-      input;
+   const {
+  workspaceId,
+  title,
+  category,
+  description,
+  tags,
+  projectIds,
+} = input;
 
     if (!validUuid(workspaceId)) {
       return NextResponse.json(
@@ -211,7 +324,14 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
+const projectValidationError = validateProjectIds(projectIds);
 
+if (projectValidationError) {
+  return NextResponse.json(
+    { error: projectValidationError },
+    { status: 400 }
+  );
+}
     const access = await getWorkspaceAccess(
       session.user.id,
       workspaceId
@@ -237,9 +357,16 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const knowledge = await withTransaction(async (client) => {
-      const centralRecord = await client.query<{ id: string }>(
-        `
+const knowledge = await withTransaction(async (client) => {
+  if (projectIds !== undefined) {
+    await validateProjectRelationships(
+      client,
+      workspaceId,
+      projectIds as string[]
+    );
+  }
+
+  const centralRecord = await client.query<{ id: string }>(        `
         INSERT INTO opossum_records (
           workspace_id,
           module_key,
@@ -288,9 +415,17 @@ export async function POST(request: NextRequest) {
         ]
       );
 
+      if (projectIds !== undefined) {
+        await saveProjectRelationships(
+          client,
+          workspaceId,
+          recordId,
+          projectIds as string[]
+        );
+      }
+
       return result.rows[0];
     });
-
     return NextResponse.json(
       {
         message: "Knowledge record created successfully.",
@@ -332,14 +467,15 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
-    const {
-      workspaceId,
-      knowledgeId,
-      title,
-      category,
-      description,
-      tags,
-    } = input;
+   const {
+  workspaceId,
+  knowledgeId,
+  title,
+  category,
+  description,
+  tags,
+  projectIds,
+} = input;
 
     if (!validUuid(workspaceId) || !validUuid(knowledgeId)) {
       return NextResponse.json(
@@ -356,7 +492,14 @@ export async function PATCH(request: NextRequest) {
         { status: 400 }
       );
     }
+const projectValidationError = validateProjectIds(projectIds);
 
+if (projectValidationError) {
+  return NextResponse.json(
+    { error: projectValidationError },
+    { status: 400 }
+  );
+}
     const access = await getWorkspaceAccess(
       session.user.id,
       workspaceId
@@ -382,8 +525,16 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
-    const result = await withTransaction(async (client) => {
-      return client.query(
+const result = await withTransaction(async (client) => {
+  if (projectIds !== undefined) {
+    await validateProjectRelationships(
+      client,
+      workspaceId,
+      projectIds as string[]
+    );
+  }
+
+  const updateResult = await client.query(
       `
       UPDATE knowledge_records AS k
       SET
@@ -423,7 +574,22 @@ export async function PATCH(request: NextRequest) {
           : [],
       ]
     );
-    });
+
+    if (updateResult.rowCount === 0) {
+      return updateResult;
+    }
+
+    if (projectIds !== undefined) {
+      await saveProjectRelationships(
+        client,
+        workspaceId,
+        knowledgeId,
+        projectIds as string[]
+      );
+    }
+
+    return updateResult;
+  });
 
     if (result.rowCount === 0) {
       return NextResponse.json(

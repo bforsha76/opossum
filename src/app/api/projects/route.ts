@@ -61,6 +61,7 @@ if (!session) {
         p.description,
         p.status,
         p.priority,
+        p.workflow_stage,
         p.start_date,
         p.target_completion_date,
         p.budget,
@@ -242,6 +243,7 @@ export async function POST(request: NextRequest) {
   description,
   status,
   priority,
+  workflow_stage,
   owner_user_id,
   created_at,
   updated_at
@@ -320,6 +322,36 @@ export async function PATCH(request: NextRequest) {
     }
 
     const input = body as Record<string, unknown>;
+
+    // Stage-only changes do not modify project status or other editable fields.
+    if (Object.prototype.hasOwnProperty.call(input, "workflowStage")) {
+      const { workspaceId, projectId, workflowStage } = input;
+const uuid = new RegExp(
+  "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+  "i"
+);
+      const stages = ["planning", "design", "execution", "review", "completed"];
+      if (typeof workspaceId !== "string" || !uuid.test(workspaceId) ||
+          typeof projectId !== "string" || !uuid.test(projectId) ||
+          typeof workflowStage !== "string" || !stages.includes(workflowStage)) {
+        return NextResponse.json({ error: "Valid workspace, project, and workflow stage are required." }, { status: 400 });
+      }
+      const access = await getWorkspaceAccess(session.user.id, workspaceId);
+      if (!access) return NextResponse.json({ error: "Workspace access denied." }, { status: 403 });
+      const canEdit = await hasWorkspaceRole(session.user.id, workspaceId, ["owner", "admin"]);
+      if (!canEdit) return NextResponse.json({ error: "Insufficient permissions to move projects." }, { status: 403 });
+      const result = await db.query(`
+        UPDATE projects AS p
+        SET workflow_stage = $3, updated_at = NOW()
+        FROM opossum_records AS r
+        WHERE p.workspace_id = $1 AND p.record_id = $2
+          AND r.workspace_id = p.workspace_id AND r.id = p.record_id
+          AND r.lifecycle_status = 'active'
+        RETURNING p.record_id AS id, p.workflow_stage, p.status, p.updated_at
+      `, [workspaceId, projectId, workflowStage]);
+      if (result.rowCount === 0) return NextResponse.json({ error: "Active project not found in this workspace." }, { status: 404 });
+      return NextResponse.json({ message: "Workflow stage updated.", project: result.rows[0] });
+    }
 
     const { workspaceId, projectId, name, description, status, priority } =
       input;
@@ -446,6 +478,7 @@ export async function PATCH(request: NextRequest) {
         p.description,
         p.status,
         p.priority,
+        p.workflow_stage,
         p.owner_user_id,
         p.created_at,
         p.updated_at,

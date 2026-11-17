@@ -46,7 +46,13 @@ export async function POST(request: NextRequest) {
 
     const input = body as Record<string, unknown>;
 
-    const { workspaceId, projectId, title, description } = input;
+    const {
+  workspaceId,
+  projectId,
+  title,
+  description,
+  dueDate,
+} = input;
 
     if (
       typeof workspaceId !== "string" ||
@@ -81,7 +87,23 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
-
+if (
+  dueDate !== undefined &&
+  dueDate !== null &&
+  (
+    typeof dueDate !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(dueDate) ||
+    Number.isNaN(Date.parse(`${dueDate}T00:00:00Z`)) ||
+    new Date(`${dueDate}T00:00:00Z`)
+      .toISOString()
+      .slice(0, 10) !== dueDate
+  )
+) {
+  return NextResponse.json(
+    { error: "Due date must be a valid date in YYYY-MM-DD format." },
+    { status: 400 }
+  );
+}
     // 3. Verify workspace permissions.
     const access = await getWorkspaceAccess(
       session.user.id,
@@ -185,9 +207,10 @@ INSERT INTO tasks (
   project_record_id,
   title,
   description,
+  due_date,
   sort_order
 )
-VALUES ($1, $2, NULL, $3, $4, $5, $6)
+VALUES ($1, $2, NULL, $3, $4, $5, $6::date, $7)
         RETURNING
           record_id AS id,
           reference_number,
@@ -203,7 +226,7 @@ VALUES ($1, $2, NULL, $3, $4, $5, $6)
           created_at,
           updated_at
         `,
-     [
+[
   recordId,
   workspaceId,
   projectId,
@@ -211,9 +234,9 @@ VALUES ($1, $2, NULL, $3, $4, $5, $6)
   typeof description === "string"
     ? description.trim()
     : null,
+  typeof dueDate === "string" ? dueDate : null,
   nextSortOrder,
-]
-      );
+]      );
 
       return result.rows[0];
     });
@@ -412,21 +435,45 @@ export async function PATCH(request: NextRequest) {
 
     const input = body as Record<string, unknown>;
 
-    const { workspaceId, taskId, title, description, status, priority } =
-      input;
+const {
+  workspaceId,
+  taskId,
+  title,
+  description,
+  status,
+  priority,
+  dueDate,
+} = input;
 
-    if (
-      typeof workspaceId !== "string" ||
-      !uuidPattern.test(workspaceId) ||
-      typeof taskId !== "string" ||
-      !uuidPattern.test(taskId)
-    ) {
-      return NextResponse.json(
-        { error: "Valid workspace and task IDs are required." },
-        { status: 400 }
-      );
-    }
+if (
+  typeof workspaceId !== "string" ||
+  !uuidPattern.test(workspaceId) ||
+  typeof taskId !== "string" ||
+  !uuidPattern.test(taskId)
+) {
+  return NextResponse.json(
+    { error: "Valid workspace ID and task ID are required." },
+    { status: 400 }
+  );
+}
 
+if (
+  dueDate !== undefined &&
+  dueDate !== null &&
+  (
+    typeof dueDate !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(dueDate) ||
+    Number.isNaN(Date.parse(`${dueDate}T00:00:00Z`)) ||
+    new Date(`${dueDate}T00:00:00Z`)
+      .toISOString()
+      .slice(0, 10) !== dueDate
+  )
+) {
+  return NextResponse.json(
+    { error: "Due date must be a valid date in YYYY-MM-DD format." },
+    { status: 400 }
+  );
+}
     if (
       typeof title !== "string" ||
       !title.trim() ||
@@ -511,14 +558,17 @@ export async function PATCH(request: NextRequest) {
 
     const result = await db.query(
       `
-      UPDATE tasks AS t
-      SET
-        title = $3,
-        description = $4,
-        status = $5::varchar,
-        priority = $6,
-        completed_at = CASE
-          WHEN $5 = 'completed' AND t.status <> 'completed'
+UPDATE tasks AS t
+SET
+  title = $3,
+  description = $4,
+  status = $5::varchar,
+  priority = $6,
+  due_date = CASE
+    WHEN $7::boolean THEN $8::date
+    ELSE t.due_date
+  END,
+  completed_at = CASE          WHEN $5 = 'completed' AND t.status <> 'completed'
             THEN NOW()
           WHEN $5 <> 'completed'
             THEN NULL
@@ -547,17 +597,18 @@ export async function PATCH(request: NextRequest) {
         t.updated_at,
         r.lifecycle_status
       `,
-      [
-        workspaceId,
-        taskId,
-        title.trim(),
-        typeof description === "string"
-          ? description.trim()
-          : null,
-        status,
-        priority,
-      ]
-    );
+[
+  workspaceId,
+  taskId,
+  title.trim(),
+  typeof description === "string"
+    ? description.trim()
+    : null,
+  status,
+  priority,
+  Object.prototype.hasOwnProperty.call(input, "dueDate"),
+  typeof dueDate === "string" ? dueDate : null,
+]    );
 
     if (result.rowCount === 0) {
       return NextResponse.json(
