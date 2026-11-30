@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 
-import OpossumWorkspace from "@/components/OpossumWorkspace";
+import Link from "next/link";
 
 import InventoryStockMovements from "@/components/InventoryStockMovements";
 
@@ -13,6 +13,10 @@ const MOVEMENTS_STORAGE_KEY = "opossum-inventory-movements-v1";
 const INVENTORY_CATEGORIES = [
   "Lumber",
   "Slabs",
+  "Sheet Goods",
+  "Metals",
+  "Fabric",
+  "Components",
   "Hardware",
   "Finishes",
   "Shop Supplies",
@@ -46,6 +50,310 @@ type InventoryUnit = (typeof INVENTORY_UNITS)[number];
 
 type StockFilter = "all" | "low" | "out";
 
+type DimensionKey = "A" | "B" | "C" | "D";
+
+const DIMENSION_KEYS: DimensionKey[] = ["A", "B", "C", "D"];
+const PROFILE_STORAGE_KEY = "opossum-inventory-material-profiles-v1";
+
+type MaterialField = {
+  key: DimensionKey;
+  label: string;
+  unit: string;
+  required: boolean;
+};
+
+type MaterialProfile = {
+  id: string;
+  name: string;
+  category: InventoryCategory;
+  outputUnit: InventoryUnit;
+  description: string;
+  fields: MaterialField[];
+  formula: string;
+  custom: boolean;
+};
+
+type MeasurementValues = Record<DimensionKey, string>;
+
+type MaterialSnapshot = {
+  profileId: string;
+  profileName: string;
+  pieces: number;
+  dimensions: Record<DimensionKey, number | null>;
+  calculatedPerPiece: number;
+  calculatedTotal: number;
+  outputUnit: InventoryUnit;
+  formula: string;
+  fieldDefinitions: MaterialField[];
+};
+
+type CustomProfileDraft = {
+  name: string;
+  category: InventoryCategory;
+  outputUnit: InventoryUnit;
+  description: string;
+  formula: string;
+  fields: Record<DimensionKey, { label: string; unit: string }>;
+};
+
+const MATERIAL_PROFILES: MaterialProfile[] = [
+  {
+    id: "rough-lumber", name: "Rough Lumber", category: "Lumber",
+    outputUnit: "board ft", description: "Calculate board feet from actual thickness, width, and length.",
+    fields: [
+      { key: "A", label: "Thickness", unit: "in", required: true },
+      { key: "B", label: "Width", unit: "in", required: true },
+      { key: "C", label: "Length", unit: "ft", required: true },
+    ],
+    formula: "A * B * C / 12", custom: false,
+  },
+  {
+    id: "hardwood-slab", name: "Live-Edge Slab", category: "Slabs",
+    outputUnit: "board ft", description: "Uses the average of minimum and maximum measured widths.",
+    fields: [
+      { key: "A", label: "Thickness", unit: "in", required: true },
+      { key: "B", label: "Minimum width", unit: "in", required: true },
+      { key: "C", label: "Maximum width", unit: "in", required: true },
+      { key: "D", label: "Length", unit: "ft", required: true },
+    ],
+    formula: "A * (B + C) * D / 24", custom: false,
+  },
+  {
+    id: "sheet-goods", name: "Plywood / Sheet Goods", category: "Sheet Goods",
+    outputUnit: "square ft", description: "Surface area in square feet; thickness is stored as a specification.",
+    fields: [
+      { key: "A", label: "Width", unit: "ft", required: true },
+      { key: "B", label: "Length", unit: "ft", required: true },
+      { key: "C", label: "Thickness", unit: "in", required: false },
+    ],
+    formula: "A * B", custom: false,
+  },
+  {
+    id: "steel-tubing", name: "Steel Tubing", category: "Metals",
+    outputUnit: "linear ft", description: "Track footage; cross-section and wall are optional specifications.",
+    fields: [
+      { key: "A", label: "Length", unit: "ft", required: true },
+      { key: "B", label: "Profile width", unit: "in", required: false },
+      { key: "C", label: "Profile height", unit: "in", required: false },
+      { key: "D", label: "Wall thickness", unit: "in", required: false },
+    ],
+    formula: "A", custom: false,
+  },
+  {
+    id: "steel-bar", name: "Solid Metal Bar", category: "Metals",
+    outputUnit: "linear ft", description: "Track linear footage with an optional diameter or width.",
+    fields: [
+      { key: "A", label: "Length", unit: "ft", required: true },
+      { key: "B", label: "Diameter / width", unit: "in", required: false },
+    ],
+    formula: "A", custom: false,
+  },
+  {
+    id: "sheet-metal", name: "Sheet Metal", category: "Metals",
+    outputUnit: "square ft", description: "Calculate sheet area and record optional thickness.",
+    fields: [
+      { key: "A", label: "Width", unit: "ft", required: true },
+      { key: "B", label: "Length", unit: "ft", required: true },
+      { key: "C", label: "Thickness", unit: "in", required: false },
+    ],
+    formula: "A * B", custom: false,
+  },
+  {
+    id: "fabric", name: "Fabric / Textile", category: "Fabric",
+    outputUnit: "square ft", description: "Calculate fabric area using width and length in feet.",
+    fields: [
+      { key: "A", label: "Width", unit: "ft", required: true },
+      { key: "B", label: "Length", unit: "ft", required: true },
+    ],
+    formula: "A * B", custom: false,
+  },
+  {
+    id: "hardware", name: "Hardware / Components", category: "Hardware",
+    outputUnit: "each", description: "Enter counted quantities directly.",
+    fields: [], formula: "", custom: false,
+  },
+  {
+    id: "finishes", name: "Finishes / Liquids", category: "Finishes",
+    outputUnit: "gallon", description: "Enter volume directly; change the unit as needed.",
+    fields: [], formula: "", custom: false,
+  },
+  {
+    id: "finished-product", name: "Finished Product", category: "Finished Products",
+    outputUnit: "each", description: "Count finished units; bill of materials comes later.",
+    fields: [], formula: "", custom: false,
+  },
+  {
+    id: "manual", name: "Manual / Other", category: "Other",
+    outputUnit: "each", description: "Enter your own inventory quantity and unit.",
+    fields: [], formula: "", custom: false,
+  },
+];
+
+function emptyMeasurements(): MeasurementValues {
+  return { A: "", B: "", C: "", D: "" };
+}
+
+function emptyCustomProfileDraft(): CustomProfileDraft {
+  return {
+    name: "", category: "Other", outputUnit: "each", description: "",
+    formula: "A * B * C / 12",
+    fields: {
+      A: { label: "Thickness", unit: "in" },
+      B: { label: "Width", unit: "in" },
+      C: { label: "Length", unit: "ft" },
+      D: { label: "", unit: "" },
+    },
+  };
+}
+
+// A restricted arithmetic parser: numbers, A-D, + - * /, parentheses.
+// No eval(), dynamic code execution, function calls, or arbitrary identifiers.
+function evaluateSafeFormula(formula: string, values: Record<DimensionKey, number>): number {
+  const expression = formula.replace(/\s+/g, "");
+  if (!expression || expression.length > 120) throw new Error("Formula is empty or too long.");
+  const tokens = expression.match(/(?:\d+(?:\.\d+)?|\.\d+|[A-D]|[()+\-*/])/g) ?? [];
+  if (tokens.join("") !== expression) {
+    throw new Error("Formula contains unsupported characters. Use A-D and arithmetic only.");
+  }
+
+  let position = 0;
+  const factor = (): number => {
+    const token = tokens[position++];
+    if (token === "+") return factor();
+    if (token === "-") return -factor();
+    if (token === "(") {
+      const value = expressionValue();
+      if (tokens[position++] !== ")") throw new Error("Unmatched parentheses.");
+      return value;
+    }
+    if (token && /^[A-D]$/.test(token)) return values[token as DimensionKey];
+    if (token && /^(?:\d+(?:\.\d+)?|\.\d+)$/.test(token)) return Number(token);
+    throw new Error("Invalid formula syntax.");
+  };
+  const term = (): number => {
+    let value = factor();
+    while (tokens[position] === "*" || tokens[position] === "/") {
+      const operator = tokens[position++];
+      const right = factor();
+      if (operator === "/" && right === 0) throw new Error("Division by zero.");
+      value = operator === "*" ? value * right : value / right;
+    }
+    return value;
+  };
+  const expressionValue = (): number => {
+    let value = term();
+    while (tokens[position] === "+" || tokens[position] === "-") {
+      const operator = tokens[position++];
+      const right = term();
+      value = operator === "+" ? value + right : value - right;
+    }
+    return value;
+  };
+  const result = expressionValue();
+  if (position !== tokens.length) throw new Error("Invalid formula syntax.");
+  if (!Number.isFinite(result) || result < 0 || result > 1e12) {
+    throw new Error("Formula must produce a finite, non-negative quantity.");
+  }
+  return result;
+}
+
+type CalculationResult = {
+  perPiece: number;
+  total: number;
+  pieces: number;
+  dimensions: Record<DimensionKey, number | null>;
+};
+
+function calculateMaterial(
+  profile: MaterialProfile | undefined,
+  dimensions: MeasurementValues,
+  piecesText: string
+): { result: CalculationResult | null; error: string | null } {
+  if (!profile || profile.fields.length === 0) return { result: null, error: null };
+  if (profile.fields.every((field) => dimensions[field.key].trim() === "")) {
+    return { result: null, error: null };
+  }
+  const pieces = Number(piecesText);
+  if (!piecesText.trim() || !Number.isSafeInteger(pieces) || pieces < 1 || pieces > 1000000) {
+    return { result: null, error: "Number of matching pieces must be a whole number from 1 to 1,000,000." };
+  }
+  const vars: Record<DimensionKey, number> = { A: 0, B: 0, C: 0, D: 0 };
+  const snapshot: Record<DimensionKey, number | null> = { A: null, B: null, C: null, D: null };
+  for (const field of profile.fields) {
+    const text = dimensions[field.key].trim();
+    if (!text && field.required) return { result: null, error: `Enter ${field.label.toLowerCase()}.` };
+    if (!text) continue;
+    const value = Number(text);
+    if (!Number.isFinite(value) || value <= 0 || value > 1e9) {
+      return { result: null, error: `${field.label} must be greater than zero.` };
+    }
+    vars[field.key] = value;
+    snapshot[field.key] = value;
+  }
+  try {
+    const perPiece = evaluateSafeFormula(profile.formula, vars);
+    const total = perPiece * pieces;
+    if (!Number.isFinite(total) || total > 1e12) {
+      return { result: null, error: "Calculated total exceeds the supported range." };
+    }
+    return { result: { perPiece, total, pieces, dimensions: snapshot }, error: null };
+  } catch (error) {
+    return { result: null, error: error instanceof Error ? error.message : "Unable to calculate quantity." };
+  }
+}
+
+function roundQuantity(value: number): number {
+  return Math.round((value + Number.EPSILON) * 10000) / 10000;
+}
+
+function formatQuantity(value: number): string {
+  return value.toLocaleString("en-US", { maximumFractionDigits: 4 });
+}
+
+function isMaterialSnapshot(value: unknown): value is MaterialSnapshot {
+  if (typeof value !== "object" || value === null) return false;
+  const x = value as Record<string, unknown>;
+  if (
+    typeof x.profileId !== "string" || typeof x.profileName !== "string" ||
+    typeof x.pieces !== "number" || !Number.isSafeInteger(x.pieces) || x.pieces < 1 ||
+    typeof x.calculatedPerPiece !== "number" || !Number.isFinite(x.calculatedPerPiece) ||
+    typeof x.calculatedTotal !== "number" || !Number.isFinite(x.calculatedTotal) ||
+    !isInventoryUnit(x.outputUnit) || typeof x.dimensions !== "object" || x.dimensions === null ||
+    typeof x.formula !== "string" || !Array.isArray(x.fieldDefinitions)
+  ) return false;
+  const dims = x.dimensions as Record<string, unknown>;
+  return DIMENSION_KEYS.every((key) => dims[key] === null ||
+    (typeof dims[key] === "number" && Number.isFinite(dims[key]) && Number(dims[key]) > 0));
+}
+
+function isCustomMaterialProfile(value: unknown): value is MaterialProfile {
+  if (typeof value !== "object" || value === null) return false;
+  const p = value as Record<string, unknown>;
+  if (
+    typeof p.id !== "string" || !p.id.startsWith("custom-") ||
+    p.custom !== true || typeof p.name !== "string" || !p.name.trim() ||
+    !isInventoryCategory(p.category) || !isInventoryUnit(p.outputUnit) ||
+    typeof p.description !== "string" || typeof p.formula !== "string" ||
+    !Array.isArray(p.fields) || p.fields.length < 1 || p.fields.length > 4
+  ) return false;
+  const fields = p.fields as Record<string, unknown>[];
+  const keys = new Set<string>();
+  for (const field of fields) {
+    if (!DIMENSION_KEYS.includes(field.key as DimensionKey) || keys.has(field.key as string) ||
+      typeof field.label !== "string" || !field.label.trim() ||
+      typeof field.unit !== "string" || field.required !== true) return false;
+    keys.add(field.key as string);
+  }
+  try {
+    const referenced = p.formula.match(/[A-D]/g) ?? [];
+    if (!referenced.length || referenced.some((key) => !keys.has(key))) return false;
+    evaluateSafeFormula(p.formula, { A: 1, B: 1, C: 1, D: 1 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 type InventoryItem = {
   id: string;
   name: string;
@@ -60,6 +368,7 @@ type InventoryItem = {
   notes: string;
   createdAt: string;
   updatedAt: string;
+  material?: MaterialSnapshot;
 };
 
 type InventoryDraft = {
@@ -73,6 +382,9 @@ type InventoryDraft = {
   supplier: string;
   location: string;
   notes: string;
+  materialProfileId: string;
+  pieces: string;
+  dimensions: MeasurementValues;
 };
 
 function createEmptyDraft(): InventoryDraft {
@@ -87,6 +399,9 @@ function createEmptyDraft(): InventoryDraft {
     supplier: "",
     location: "",
     notes: "",
+    materialProfileId: "rough-lumber",
+    pieces: "1",
+    dimensions: emptyMeasurements(),
   };
 }
 
@@ -134,7 +449,8 @@ function isInventoryItem(value: unknown): value is InventoryItem {
     typeof item.location === "string" &&
     typeof item.notes === "string" &&
     typeof item.createdAt === "string" &&
-    typeof item.updatedAt === "string"
+    typeof item.updatedAt === "string" &&
+    (typeof item.material === "undefined" || isMaterialSnapshot(item.material))
   );
 }
 
@@ -171,16 +487,18 @@ function formatCurrency(value: number): string {
   }).format(value);
 }
 
+// Shared Inventory styling: OPOSSUM midnight theme with a copper accent.
+// Projects uses the same dark surfaces with a blue accent.
 const fieldClass =
-  "mt-1 w-full rounded-xl border border-[#deded3] bg-white px-3 py-2.5 text-sm text-[#292c27] outline-none transition focus:border-[#858f72] focus:ring-2 focus:ring-[#858f72]/15";
+  "mt-1 w-full rounded-xl border border-[#355979] bg-[#0A1C30] px-3 py-2.5 text-sm text-[#E8F2FF] placeholder:text-[#7896B2] outline-none transition focus:border-[#D88748] focus:ring-2 focus:ring-[#D88748]/20 [color-scheme:dark]";
 
-const labelClass = "text-sm font-medium text-[#4f554a]";
+const labelClass = "text-sm font-medium text-[#D1E4F5]";
 
 const primaryButtonClass =
-  "inline-flex items-center justify-center rounded-xl bg-[#485443] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#364132] disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex items-center justify-center rounded-xl bg-[#D88748] px-4 py-2.5 text-sm font-semibold text-[#071525] transition hover:bg-[#F0A86F] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F0A86F] disabled:cursor-not-allowed disabled:opacity-50";
 
 const secondaryButtonClass =
-  "inline-flex items-center justify-center rounded-xl border border-[#deded3] bg-white px-4 py-2.5 text-sm font-medium text-[#485443] transition hover:bg-[#f4f3ed]";
+  "inline-flex items-center justify-center rounded-xl border border-[#355979] bg-[#10263E] px-4 py-2.5 text-sm font-medium text-[#D5E9FB] transition hover:bg-[#183552]";
 
 export default function InventoryPage() {
   const [items, setItems] = useState<InventoryItem[]>([]);
@@ -265,6 +583,223 @@ export default function InventoryPage() {
 }
   }, [items, loaded, storageError]);
 
+  const [customProfiles, setCustomProfiles] = useState<MaterialProfile[]>([]);
+  const [profilesLoaded, setProfilesLoaded] = useState(false);
+  const [profileStorageError, setProfileStorageError] = useState<string | null>(null);
+  const [showProfileBuilder, setShowProfileBuilder] = useState(false);
+  // Editing keeps the same profile ID so inventory links are not broken.
+  const [editingProfileId, setEditingProfileId] = useState<string | null>(null);
+  const [customDraft, setCustomDraft] = useState<CustomProfileDraft>(emptyCustomProfileDraft);
+  const [customProfileError, setCustomProfileError] = useState<string | null>(null);
+  const [profileNotice, setProfileNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      try {
+        const saved = window.localStorage.getItem(PROFILE_STORAGE_KEY);
+        if (saved !== null) {
+          const parsed: unknown = JSON.parse(saved);
+          if (!Array.isArray(parsed) || !parsed.every(isCustomMaterialProfile)) {
+            throw new Error("Saved custom material profiles are invalid.");
+          }
+          setCustomProfiles(parsed);
+        }
+      } catch (error) {
+        console.error("Could not load material profiles:", error);
+        setProfileStorageError("Custom profiles could not be loaded safely. Existing profile data has not been overwritten.");
+      } finally {
+        setProfilesLoaded(true);
+      }
+    });
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    if (!profilesLoaded || profileStorageError) return;
+    try {
+      window.localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(customProfiles));
+    } catch (error) {
+      console.error("Could not save material profiles:", error);
+      Promise.resolve().then(() => setProfileStorageError("Custom profiles could not be saved. Check browser storage availability."));
+    }
+  }, [customProfiles, profilesLoaded, profileStorageError]);
+
+  const profiles = useMemo(() => [...MATERIAL_PROFILES, ...customProfiles], [customProfiles]);
+  const selectedProfile = profiles.find((profile) => profile.id === draft.materialProfileId);
+  const calculation = useMemo(
+    () => calculateMaterial(selectedProfile, draft.dimensions, draft.pieces),
+    [selectedProfile, draft.dimensions, draft.pieces]
+  );
+  const estimatedCalculatedCost = calculation.result && Number.isFinite(Number(draft.unitCost))
+    ? calculation.result.total * Number(draft.unitCost)
+    : null;
+
+  function selectMaterialProfile(profileId: string) {
+    const profile = profiles.find((candidate) => candidate.id === profileId);
+    if (!profile) return;
+    setDraft((current) => ({
+      ...current,
+      materialProfileId: profile.id,
+      category: profile.category,
+      unit: profile.outputUnit,
+      dimensions: emptyMeasurements(),
+      pieces: "1",
+    }));
+  }
+
+  function applyCalculatedQuantity() {
+    if (!calculation.result || !selectedProfile) return;
+    setDraft((current) => ({
+      ...current,
+      quantity: String(roundQuantity(calculation.result!.total)),
+      unit: selectedProfile.outputUnit,
+    }));
+  }
+
+  function closeProfileBuilder() {
+    setShowProfileBuilder(false);
+    setEditingProfileId(null);
+    setCustomDraft(emptyCustomProfileDraft());
+    setCustomProfileError(null);
+  }
+
+  function startNewProfile() {
+    if (showProfileBuilder && editingProfileId === null) {
+      closeProfileBuilder();
+      return;
+    }
+    setEditingProfileId(null);
+    setCustomDraft(emptyCustomProfileDraft());
+    setCustomProfileError(null);
+    setProfileNotice(null);
+    setShowProfileBuilder(true);
+  }
+
+  function editCustomProfile(profile: MaterialProfile) {
+    if (!profile.custom || !profilesLoaded || profileStorageError) return;
+    setEditingProfileId(profile.id);
+    setCustomDraft({
+      name: profile.name,
+      category: profile.category,
+      outputUnit: profile.outputUnit,
+      description: profile.description,
+      formula: profile.formula,
+      fields: DIMENSION_KEYS.reduce((values, key) => {
+        const field = profile.fields.find((candidate) => candidate.key === key);
+        values[key] = { label: field?.label ?? "", unit: field?.unit ?? "" };
+        return values;
+      }, {} as CustomProfileDraft["fields"]),
+    });
+    setCustomProfileError(null);
+    setProfileNotice(null);
+    setShowProfileBuilder(true);
+    window.requestAnimationFrame(() => {
+      document.getElementById("material-profile-editor")?.scrollIntoView({
+        behavior: "smooth", block: "start",
+      });
+    });
+  }
+
+  function saveCustomProfile() {
+    setCustomProfileError(null);
+    setProfileNotice(null);
+    if (!profilesLoaded || profileStorageError) {
+      setCustomProfileError("Custom profiles are unavailable until storage loads successfully.");
+      return;
+    }
+    const existingProfile = editingProfileId
+      ? customProfiles.find((profile) => profile.id === editingProfileId)
+      : undefined;
+    if (editingProfileId && !existingProfile) {
+      setCustomProfileError("The profile being edited could not be found. No changes were saved.");
+      return;
+    }
+    const name = customDraft.name.trim();
+    if (!name || name.length > 80) {
+      setCustomProfileError("Enter a profile name with 1-80 characters.");
+      return;
+    }
+    if (profiles.some((profile) => profile.id !== editingProfileId &&
+        profile.name.toLowerCase() === name.toLowerCase())) {
+      setCustomProfileError("A material profile with this name already exists.");
+      return;
+    }
+    const fields: MaterialField[] = DIMENSION_KEYS
+      .filter((key) => customDraft.fields[key].label.trim() !== "")
+      .map((key) => ({
+        key, label: customDraft.fields[key].label.trim(),
+        unit: customDraft.fields[key].unit.trim(), required: true,
+      }));
+    if (!fields.length || fields.some((field) => field.label.length > 60 || field.unit.length > 20)) {
+      setCustomProfileError("Provide at least one measurement field with a short label and unit.");
+      return;
+    }
+    const formula = customDraft.formula.trim();
+    const references = formula.match(/[A-D]/g) ?? [];
+    if (!references.length || references.some((key) => !fields.some((field) => field.key === key))) {
+      setCustomProfileError("Formula variables must refer to measurement fields you have named (A-D).");
+      return;
+    }
+    try {
+      evaluateSafeFormula(formula, { A: 1, B: 1, C: 1, D: 1 });
+    } catch (error) {
+      setCustomProfileError(error instanceof Error ? error.message : "Invalid formula.");
+      return;
+    }
+    const savedProfile: MaterialProfile = {
+      id: existingProfile?.id ?? `custom-${crypto.randomUUID()}`,
+      name,
+      category: customDraft.category,
+      outputUnit: customDraft.outputUnit,
+      description: customDraft.description.trim(),
+      formula,
+      fields,
+      custom: true,
+    };
+    if (existingProfile) {
+      setCustomProfiles((current) => current.map((profile) =>
+        profile.id === existingProfile.id ? savedProfile : profile
+      ));
+      // Only correct the label on linked inventory snapshots. Their recorded
+      // measurements, formulas, calculated totals, and quantities stay unchanged.
+      if (existingProfile.name !== name && loaded && !storageError) {
+        setItems((current) => current.map((item) =>
+          item.material?.profileId === existingProfile.id
+            ? { ...item, material: { ...item.material, profileName: name } }
+            : item
+        ));
+      }
+      // If the user is also entering an item with this profile, discard
+      // in-progress measurements when the measuring rules change.
+      const rulesChanged = existingProfile.formula !== savedProfile.formula ||
+        existingProfile.outputUnit !== savedProfile.outputUnit ||
+        JSON.stringify(existingProfile.fields) !== JSON.stringify(savedProfile.fields);
+      if (rulesChanged) {
+        setDraft((current) => current.materialProfileId === existingProfile.id
+          ? { ...current, dimensions: emptyMeasurements(), pieces: "1",
+              unit: savedProfile.outputUnit }
+          : current
+        );
+      }
+      setProfileNotice(`Updated "${name}". Existing stock quantities and recorded calculations were not changed.`);
+    } else {
+      setCustomProfiles((current) => [...current, savedProfile]);
+      setProfileNotice(`Created "${name}". Select it when adding an inventory item.`);
+      if (showForm) selectMaterialProfileFromCreated(savedProfile);
+    }
+    closeProfileBuilder();
+  }
+
+  function selectMaterialProfileFromCreated(profile: MaterialProfile) {
+    setDraft((current) => ({
+      ...current, materialProfileId: profile.id,
+      category: profile.category, unit: profile.outputUnit,
+      dimensions: emptyMeasurements(), pieces: "1",
+    }));
+  }
+
   const filteredItems = useMemo(() => {
     const query = searchTerm.trim().toLowerCase();
 
@@ -331,6 +866,16 @@ export default function InventoryPage() {
       supplier: item.supplier,
       location: item.location,
       notes: item.notes,
+      materialProfileId: item.material?.profileId ?? "manual",
+      pieces: item.material ? String(item.material.pieces) : "1",
+      dimensions: item.material
+        ? {
+            A: item.material.dimensions.A === null ? "" : String(item.material.dimensions.A),
+            B: item.material.dimensions.B === null ? "" : String(item.material.dimensions.B),
+            C: item.material.dimensions.C === null ? "" : String(item.material.dimensions.C),
+            D: item.material.dimensions.D === null ? "" : String(item.material.dimensions.D),
+          }
+        : emptyMeasurements(),
     });
 
     setFormError(null);
@@ -376,6 +921,31 @@ export default function InventoryPage() {
       return;
     }
 
+    const anyDimensionsEntered = Boolean(
+      selectedProfile?.fields.some((field) => draft.dimensions[field.key].trim() !== "")
+    );
+    if (anyDimensionsEntered && (calculation.error || !calculation.result)) {
+      setFormError(calculation.error ?? "Complete the material measurements or clear the entered dimensions.");
+      return;
+    }
+    if (anyDimensionsEntered && calculation.result && draft.unit !== selectedProfile?.outputUnit) {
+      setFormError("The selected unit does not match the material profile. Select the calculated unit or use the calculated quantity.");
+      return;
+    }
+    const material: MaterialSnapshot | undefined = anyDimensionsEntered && calculation.result && selectedProfile
+      ? {
+          profileId: selectedProfile.id,
+          profileName: selectedProfile.name,
+          pieces: calculation.result.pieces,
+          dimensions: calculation.result.dimensions,
+          calculatedPerPiece: calculation.result.perPiece,
+          calculatedTotal: calculation.result.total,
+          outputUnit: selectedProfile.outputUnit,
+          formula: selectedProfile.formula,
+          fieldDefinitions: selectedProfile.fields.map((field) => ({ ...field })),
+        }
+      : undefined;
+
     const now = new Date().toISOString();
 
     if (editingId) {
@@ -394,6 +964,7 @@ export default function InventoryPage() {
                 supplier: draft.supplier.trim(),
                 location: draft.location.trim(),
                 notes: draft.notes.trim(),
+                material,
                 updatedAt: now,
               }
             : item
@@ -412,6 +983,7 @@ export default function InventoryPage() {
         supplier: draft.supplier.trim(),
         location: draft.location.trim(),
         notes: draft.notes.trim(),
+        material,
         createdAt: now,
         updatedAt: now,
       };
@@ -489,17 +1061,55 @@ function deleteItem(item: InventoryItem) {
 }
 
   return (
-    <OpossumWorkspace
-      title="Inventory"
-      description="Track materials, slabs, hardware, shop supplies, and finished products. Monitor stock levels, suppliers, storage locations, and inventory value."
-      code="INV"
-      status="In development"
-    >
-      <div className="space-y-8">
+    <main className="min-h-screen bg-[#071525] px-4 py-8 text-[#E8F2FF] sm:px-8">
+      <div className="mx-auto max-w-[1600px] space-y-8">
+        {/* Same module-header layout as Projects; Inventory keeps its copper accent. */}
+        <header className="flex flex-wrap items-center justify-between gap-5 border-b border-[#244A6A] pb-7">
+          <div>
+            <Link
+              href="/"
+              className="text-sm font-medium text-[#9FC9EC] transition hover:text-white"
+            >
+              ← Back to CORE
+            </Link>
+            <p className="mt-6 text-xs font-semibold uppercase tracking-[0.23em] text-[#D88748]">
+              ◈ OPOSSUM CORE / MODULE 04
+            </p>
+            <h1 className="mt-2 text-4xl font-semibold tracking-tight text-white">
+              Inventory
+            </h1>
+            <p className="mt-3 max-w-2xl text-sm leading-6 text-[#A5BFD6]">
+              Materials, stock, suppliers, and inventory operations in one place.
+            </p>
+            <div className="mt-4 h-1 w-28 rounded-full bg-gradient-to-r from-[#D88748] to-transparent" />
+          </div>
+          <div className="flex flex-col items-start gap-3 sm:items-end">
+            <span className="inline-flex items-center gap-2 rounded-full border border-[#7B5A3B] bg-[#33271F] px-3 py-1 text-xs font-medium text-[#F5C99F]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#D88748]" />
+              In development
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                openNewItemForm();
+                window.requestAnimationFrame(() => {
+                  document.getElementById("inventory-item-editor")?.scrollIntoView({
+                    behavior: "smooth",
+                    block: "start",
+                  });
+                });
+              }}
+              disabled={!loaded || Boolean(storageError)}
+              className={`${primaryButtonClass} px-5 py-3`}
+            >
+              + Add Inventory Item
+            </button>
+          </div>
+        </header>
         {storageError && (
           <div
             role="alert"
-            className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm leading-6 text-red-800"
+            className="rounded-2xl border border-red-700/60 bg-red-950/40 p-4 text-sm leading-6 text-red-200"
           >
             <p className="font-semibold">Inventory storage needs attention</p>
             <p className="mt-1">{storageError}</p>
@@ -533,28 +1143,131 @@ function deleteItem(item: InventoryItem) {
           />
         </section>
 
+        {/* Profile library. Custom definitions are browser-local in this UI phase. */}
+        <section className="rounded-2xl border border-[#294B6C] bg-[#0C2036] p-5 sm:p-6" aria-label="Material profile library">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#D88748]">Material intelligence</p>
+              <h2 className="mt-1 text-xl font-semibold text-white">Material profiles</h2>
+              <p className="mt-2 max-w-3xl text-sm leading-6 text-[#A9C3D9]">
+                Start with industry-specific measurement rules or create your own formulas. Profiles determine the fields and calculated unit when adding an item.
+              </p>
+            </div>
+            <button
+              type="button"
+              className={secondaryButtonClass}
+              onClick={startNewProfile}
+              disabled={!profilesLoaded || Boolean(profileStorageError)}
+            >
+              {showProfileBuilder && !editingProfileId ? "Close profile builder" : "+ Create custom profile"}
+            </button>
+          </div>
+          <div className="mt-4 flex flex-wrap gap-2">
+            {profiles.filter((profile) => profile.id !== "manual").map((profile) => (
+              <span key={profile.id} className="inline-flex items-center gap-2 rounded-full border border-[#355979] bg-[#10263E] px-3 py-1.5 text-xs text-[#D5E9FB]">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#D88748]" />
+                {profile.name}<span className="text-[#93B1CB]">· {profile.outputUnit}</span>
+                {profile.custom && (
+                  <button
+                    type="button"
+                    onClick={() => editCustomProfile(profile)}
+                    disabled={!profilesLoaded || Boolean(profileStorageError)}
+                    aria-label={`Edit custom material profile ${profile.name}`}
+                    className="ml-1 rounded-md border border-[#7B5A3B] bg-[#33271F] px-2 py-0.5 text-xs font-semibold text-[#F5C99F] transition hover:bg-[#573A28] disabled:opacity-50"
+                  >
+                    Edit
+                  </button>
+                )}
+              </span>
+            ))}
+          </div>
+          {profileStorageError && <p role="alert" className="mt-4 text-sm text-red-300">{profileStorageError}</p>}
+          {profileNotice && <p role="status" className="mt-4 text-sm text-emerald-300">{profileNotice}</p>}
+
+          {showProfileBuilder && (
+            <div id="material-profile-editor" className="mt-6 scroll-mt-8 space-y-5 rounded-xl border border-[#355979] bg-[#091B2D] p-5">
+              <div>
+                <h3 className="text-lg font-semibold text-white">
+                  {editingProfileId ? "Edit custom material profile" : "Create a custom material profile"}
+                </h3>
+                <p className="mt-1 text-sm text-[#A9C3D9]">Use variables A-D in a mathematical formula. Only +, -, ×, ÷, and parentheses are permitted; no executable code.</p>
+                {editingProfileId && (
+                  <p className="mt-2 text-xs leading-5 text-[#F5C99F]">
+                    Editing preserves this profile&apos;s identity. Existing items keep their saved
+                    measurements, formulas, and stock quantities; changing measuring rules affects
+                    future calculations. Corrected profile names also update linked item labels.
+                  </p>
+                )}
+              </div>
+              <div className="grid gap-4 md:grid-cols-3">
+                <div>
+                  <label className={labelClass} htmlFor="profile-name">Profile name *</label>
+                  <input id="profile-name" className={fieldClass} maxLength={80} value={customDraft.name} onChange={(event) => setCustomDraft((current) => ({ ...current, name: event.target.value }))} placeholder="e.g. Live-edge timber" />
+                </div>
+                <div>
+                  <label className={labelClass} htmlFor="profile-category">Default category</label>
+                  <select id="profile-category" className={fieldClass} value={customDraft.category} onChange={(event) => setCustomDraft((current) => ({ ...current, category: event.target.value as InventoryCategory }))}>
+                    {INVENTORY_CATEGORIES.map((category) => <option key={category} value={category}>{category}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className={labelClass} htmlFor="profile-output-unit">Calculated inventory unit</label>
+                  <select id="profile-output-unit" className={fieldClass} value={customDraft.outputUnit} onChange={(event) => setCustomDraft((current) => ({ ...current, outputUnit: event.target.value as InventoryUnit }))}>
+                    {INVENTORY_UNITS.map((unit) => <option key={unit} value={unit}>{unit}</option>)}
+                  </select>
+                </div>
+              </div>
+              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+                {DIMENSION_KEYS.map((key) => (
+                  <div key={key} className="rounded-xl border border-[#294B6C] bg-[#10263E] p-3">
+                    <p className="text-xs font-bold uppercase tracking-wider text-[#F0A86F]">Variable {key}</p>
+                    <label className="mt-3 block text-xs text-[#D1E4F5]" htmlFor={`profile-field-${key}`}>Measurement name</label>
+                    <input id={`profile-field-${key}`} className={fieldClass} maxLength={60} placeholder="Leave blank to disable" value={customDraft.fields[key].label} onChange={(event) => setCustomDraft((current) => ({ ...current, fields: { ...current.fields, [key]: { ...current.fields[key], label: event.target.value } } }))} />
+                    <label className="mt-3 block text-xs text-[#D1E4F5]" htmlFor={`profile-unit-${key}`}>Display unit</label>
+                    <input id={`profile-unit-${key}`} className={fieldClass} maxLength={20} placeholder="in, ft, mm..." value={customDraft.fields[key].unit} onChange={(event) => setCustomDraft((current) => ({ ...current, fields: { ...current.fields, [key]: { ...current.fields[key], unit: event.target.value } } }))} />
+                  </div>
+                ))}
+              </div>
+              <div className="grid gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+                <div>
+                  <label className={labelClass} htmlFor="profile-formula">Formula for one piece *</label>
+                  <input id="profile-formula" className={`${fieldClass} font-mono`} maxLength={120} value={customDraft.formula} onChange={(event) => setCustomDraft((current) => ({ ...current, formula: event.target.value }))} placeholder="A * B * C / 12" />
+                  <p className="mt-2 text-xs text-[#8DAAC3]">Example: A=thickness (in), B=width (in), C=length (ft). Formula A * B * C / 12 gives board feet.</p>
+                </div>
+                <div>
+                  <label className={labelClass} htmlFor="profile-description">Description</label>
+                  <input id="profile-description" className={fieldClass} maxLength={240} value={customDraft.description} onChange={(event) => setCustomDraft((current) => ({ ...current, description: event.target.value }))} placeholder="How this profile is measured" />
+                </div>
+              </div>
+              {customProfileError && <p role="alert" className="text-sm text-red-300">{customProfileError}</p>}
+              <div className="flex flex-wrap gap-3">
+                <button type="button" className={primaryButtonClass} onClick={saveCustomProfile}>
+                  {editingProfileId ? "Save profile changes" : "Save custom profile"}
+                </button>
+                <button type="button" className={secondaryButtonClass} onClick={closeProfileBuilder}>Cancel</button>
+              </div>
+              <p className="text-xs leading-5 text-[#8DAAC3]">Custom profiles are stored in this browser for now. Formula versions are captured with inventory item specifications; permanent database storage comes with migration 012.</p>
+            </div>
+          )}
+        </section>
+
         {/* Inventory toolbar */}
-        <section className="rounded-2xl border border-[#deded3] bg-white/80 p-5">
+        <section className="rounded-2xl border border-[#294B6C] bg-[#0C2036] p-5 sm:p-6">
           <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
             <div>
-              <h2 className="text-lg font-semibold text-[#292c27]">
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#D88748]">
+                Inventory catalog
+              </p>
+              <h2 className="mt-1 text-xl font-semibold text-white">
                 Inventory records
               </h2>
-              <p className="mt-1 text-sm text-[#777b70]">
+              <p className="mt-1 text-sm text-[#A9C3D9]">
                 {loaded
                   ? `${filteredItems.length} of ${items.length} items`
                   : "Loading inventory…"}
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={openNewItemForm}
-              disabled={!loaded || Boolean(storageError)}
-              className={primaryButtonClass}
-            >
-              + Add inventory item
-            </button>
           </div>
 
           <div className="mt-5 grid gap-3 md:grid-cols-3">
@@ -621,19 +1334,21 @@ function deleteItem(item: InventoryItem) {
 
         {/* Add/edit form */}
         {showForm && (
-          <section className="rounded-2xl border border-[#cdd3c4] bg-[#f9faf6] p-5 md:p-7">
+          <section
+            id="inventory-item-editor"
+            className="scroll-mt-8 rounded-2xl border border-[#294B6C] bg-[#0C2036] p-5 md:p-7"
+          >
             <div className="mb-6">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#858779]">
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#D88748]">
                 {editingId ? "Update record" : "New record"}
               </p>
 
-              <h2 className="mt-2 text-xl font-semibold text-[#292c27]">
+              <h2 className="mt-2 text-xl font-semibold text-[#E8F2FF]">
                 {editingId ? "Edit inventory item" : "Add inventory item"}
               </h2>
 
-              <p className="mt-2 text-sm leading-6 text-[#696d62]">
-                Record the item, current quantity, unit cost, and where it
-                belongs in your shop.
+              <p className="mt-2 text-sm leading-6 text-[#A9C3D9]">
+                Record the item and its cost. Use the dimensional calculator below when the quantity is based on measured material.
               </p>
             </div>
 
@@ -780,7 +1495,7 @@ function deleteItem(item: InventoryItem) {
                     className={fieldClass}
                   />
 
-                  <p className="mt-1.5 text-xs text-[#858779]">
+                  <p className="mt-1.5 text-xs text-[#8DAAC3]">
                     Receive a low-stock warning at or below this quantity.
                   </p>
                 </div>
@@ -818,6 +1533,105 @@ function deleteItem(item: InventoryItem) {
                 </div>
               </div>
 
+              {/* A calculator preview never changes on-hand stock until the user applies it. */}
+              <section className="rounded-xl border border-[#355979] bg-[#091B2D] p-4 sm:p-5" aria-label="Material specifications and calculator">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#D88748]">Measurement engine</p>
+                    <h3 className="mt-1 text-lg font-semibold text-white">Material specifications &amp; calculator</h3>
+                    <p className="mt-1 text-sm text-[#A9C3D9]">Select a profile to see the appropriate measurement fields and automatic units.</p>
+                  </div>
+                  <span className="rounded-full border border-[#7B5A3B] bg-[#33271F] px-3 py-1 text-xs text-[#F5C99F]">Interface preview</span>
+                </div>
+                <div className="mt-5 grid gap-4 lg:grid-cols-2">
+                  <div>
+                    <label className={labelClass} htmlFor="item-material-profile">Material profile</label>
+                    <select
+                      id="item-material-profile" className={fieldClass}
+                      value={selectedProfile?.id ?? "manual"}
+                      onChange={(event) => selectMaterialProfile(event.target.value)}
+                    >
+                      <optgroup label="Standard profiles">
+                        {MATERIAL_PROFILES.map((profile) => <option key={profile.id} value={profile.id}>{profile.name} · {profile.outputUnit}</option>)}
+                      </optgroup>
+                      {customProfiles.length > 0 && (
+                        <optgroup label="Your custom profiles">
+                          {customProfiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.name} · {profile.outputUnit}</option>)}
+                        </optgroup>
+                      )}
+                    </select>
+                    {selectedProfile && <p className="mt-2 text-xs leading-5 text-[#8DAAC3]">{selectedProfile.description}</p>}
+                  </div>
+                  <div className="rounded-xl border border-[#294B6C] bg-[#10263E] p-4">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-[#F0A86F]">Default measurement</p>
+                    <p className="mt-2 text-lg font-semibold text-white">{selectedProfile?.outputUnit ?? "each"}</p>
+                    <p className="mt-1 text-xs text-[#A9C3D9]">
+                      {selectedProfile?.fields.length ? `Formula per piece: ${selectedProfile.formula}` : "No dimensional formula. Enter stock quantity manually."}
+                    </p>
+                  </div>
+                </div>
+                {selectedProfile && selectedProfile.fields.length > 0 && (
+                  <>
+                    <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                      {selectedProfile.fields.map((field) => (
+                        <div key={field.key}>
+                          <label className={labelClass} htmlFor={`material-${field.key}`}>
+                            {field.label} ({field.unit || "unit"}){field.required ? " *" : " (optional)"}
+                          </label>
+                          <input
+                            id={`material-${field.key}`} type="number" min="0" step="any"
+                            className={fieldClass} placeholder={`Variable ${field.key}`}
+                            value={draft.dimensions[field.key]}
+                            onChange={(event) => setDraft((current) => ({ ...current, dimensions: { ...current.dimensions, [field.key]: event.target.value } }))}
+                          />
+                        </div>
+                      ))}
+                      <div>
+                        <label className={labelClass} htmlFor="material-pieces">Matching pieces *</label>
+                        <input id="material-pieces" type="number" min="1" max="1000000" step="1" className={fieldClass} value={draft.pieces} onChange={(event) => setDraft((current) => ({ ...current, pieces: event.target.value }))} />
+                      </div>
+                    </div>
+                    <div className="mt-5 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+                      <div className="rounded-xl border border-[#294B6C] bg-[#10263E] p-4" aria-live="polite">
+                        <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#D88748]">Live material calculation</p>
+                        {calculation.result ? (
+                          <>
+                            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                              <div>
+                                <p className="text-xs text-[#8DAAC3]">Quantity per piece</p>
+                                <p className="mt-1 text-2xl font-semibold text-white">{formatQuantity(calculation.result.perPiece)} <span className="text-sm text-[#A9C3D9]">{selectedProfile.outputUnit}</span></p>
+                              </div>
+                              <div>
+                                <p className="text-xs text-[#8DAAC3]">Total for {calculation.result.pieces} piece(s)</p>
+                                <p className="mt-1 text-2xl font-semibold text-[#F0A86F]">{formatQuantity(calculation.result.total)} <span className="text-sm text-[#A9C3D9]">{selectedProfile.outputUnit}</span></p>
+                              </div>
+                            </div>
+                            {estimatedCalculatedCost !== null && Number.isFinite(estimatedCalculatedCost) && (
+                              <p className="mt-3 text-sm text-[#A9C3D9]">At {formatCurrency(Number(draft.unitCost) || 0)} / {selectedProfile.outputUnit}: <strong className="text-white">{formatCurrency(estimatedCalculatedCost)}</strong></p>
+                            )}
+                          </>
+                        ) : (
+                          <p className="mt-3 text-sm text-[#A9C3D9]">{calculation.error ?? "Enter the required measurements to preview the quantity."}</p>
+                        )}
+                      </div>
+                      <div className="flex flex-col justify-center gap-3 rounded-xl border border-[#294B6C] bg-[#10263E] p-4">
+                        <button type="button" className={primaryButtonClass} disabled={!calculation.result} onClick={applyCalculatedQuantity}>
+                          Use calculated quantity
+                        </button>
+                        <p className="text-xs leading-5 text-[#8DAAC3]">Updates the Quantity on hand field above. You decide when to apply the result; measurements are retained for reference.</p>
+                        {calculation.result && Number.isFinite(Number(draft.quantity)) && Math.abs(Number(draft.quantity) - roundQuantity(calculation.result.total)) > 0.0001 && (
+                          <p className="text-xs text-amber-300">Calculated total differs from current stock quantity. This is expected when some material has already been consumed.</p>
+                        )}
+                      </div>
+                    </div>
+                    <p className="mt-3 text-xs leading-5 text-[#8DAAC3]">For pieces with different dimensions (such as unique slabs), create separate inventory entries until lot-level tracking is added.</p>
+                  </>
+                )}
+                {selectedProfile && selectedProfile.fields.length === 0 && (
+                  <p className="mt-4 rounded-xl border border-[#294B6C] bg-[#10263E] p-4 text-sm text-[#A9C3D9]">This profile uses manual inventory quantities. Select the appropriate unit and enter Quantity on hand above.</p>
+                )}
+              </section>
+
               <div>
                 <label htmlFor="item-notes" className={labelClass}>
                   Notes
@@ -836,12 +1650,12 @@ function deleteItem(item: InventoryItem) {
               </div>
 
               {formError && (
-                <p role="alert" className="text-sm text-red-700">
+                <p role="alert" className="text-sm text-red-300">
                   {formError}
                 </p>
               )}
 
-              <div className="flex flex-wrap gap-3 border-t border-[#deded3] pt-5">
+              <div className="flex flex-wrap gap-3 border-t border-[#294B6C] pt-5">
                 <button type="submit" className={primaryButtonClass}>
                   {editingId ? "Save changes" : "Add item"}
                 </button>
@@ -859,14 +1673,17 @@ function deleteItem(item: InventoryItem) {
         )}
 
         {/* Inventory list */}
-        <section className="overflow-hidden rounded-2xl border border-[#deded3] bg-white/80">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#deded3] px-5 py-4">
+        <section className="overflow-hidden rounded-2xl border border-[#294B6C] bg-[#0C2036]">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#294B6C] px-5 py-4">
             <div>
-              <h2 className="font-semibold text-[#292c27]">
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#D88748]">
+                Current stock
+              </p>
+              <h2 className="mt-1 text-xl font-semibold text-white">
                 Current inventory
               </h2>
 
-              <p className="mt-1 text-xs text-[#858779]">
+              <p className="mt-1 text-xs text-[#8DAAC3]">
                 Estimated value is calculated from quantity and recorded unit
                 cost.
               </p>
@@ -874,22 +1691,22 @@ function deleteItem(item: InventoryItem) {
           </div>
 
           {!loaded ? (
-            <div className="px-5 py-12 text-center text-sm text-[#777b70]">
+            <div className="px-5 py-12 text-center text-sm text-[#A9C3D9]">
               Loading inventory…
             </div>
           ) : filteredItems.length === 0 ? (
             <div className="px-5 py-14 text-center">
-              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#eef0e8] text-2xl text-[#647251]">
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#10263E] text-2xl text-[#D88748]">
                 +
               </div>
 
-              <h3 className="mt-4 text-lg font-semibold text-[#292c27]">
+              <h3 className="mt-4 text-lg font-semibold text-[#E8F2FF]">
                 {items.length === 0
                   ? "Your inventory starts here"
                   : "No matching items"}
               </h3>
 
-              <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-[#696d62]">
+              <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-[#A9C3D9]">
                 {items.length === 0
                   ? "Add your first material, supply, or finished product to start tracking what you have in the shop."
                   : "Try changing the search term or filters to find the items you are looking for."}
@@ -925,7 +1742,7 @@ function deleteItem(item: InventoryItem) {
             <div className="overflow-x-auto">
               <table className="w-full min-w-[900px] border-collapse text-left">
                 <thead>
-                  <tr className="bg-[#f4f3ed] text-xs uppercase tracking-wide text-[#696d62]">
+                  <tr className="bg-[#102B45] text-xs uppercase tracking-wide text-[#A9C3D9]">
                     <th className="px-5 py-3 font-semibold">Item</th>
                     <th className="px-5 py-3 font-semibold">Category</th>
                     <th className="px-5 py-3 font-semibold">Quantity</th>
@@ -937,39 +1754,44 @@ function deleteItem(item: InventoryItem) {
                   </tr>
                 </thead>
 
-                <tbody className="divide-y divide-[#edede5]">
+                <tbody className="divide-y divide-[#244A6A]">
                   {filteredItems.map((item) => {
                     const status = getStockStatus(item);
 
                     return (
                       <tr
                         key={item.id}
-                        className="align-top transition hover:bg-[#fafaf7]"
+                        className="align-top transition hover:bg-[#142E49]"
                       >
                         <td className="px-5 py-4">
-                          <p className="font-medium text-[#292c27]">
+                          <p className="font-medium text-[#E8F2FF]">
                             {item.name}
                           </p>
 
                           {item.sku && (
-                            <p className="mt-1 text-xs text-[#858779]">
+                            <p className="mt-1 text-xs text-[#8DAAC3]">
                               SKU: {item.sku}
+                            </p>
+                          )}
+                          {item.material && (
+                            <p className="mt-1 text-xs text-[#DDAA83]">
+                              {item.material.profileName} · originally {formatQuantity(item.material.calculatedTotal)} {item.material.outputUnit} / {item.material.pieces} piece(s)
                             </p>
                           )}
                         </td>
 
-                        <td className="px-5 py-4 text-sm text-[#696d62]">
+                        <td className="px-5 py-4 text-sm text-[#A9C3D9]">
                           {item.category}
                         </td>
 
                         <td className="px-5 py-4">
-                          <span className="font-medium text-[#292c27]">
+                          <span className="font-medium text-[#E8F2FF]">
                             {item.quantity.toLocaleString("en-US", {
                               maximumFractionDigits: 4,
                             })}
                           </span>
 
-                          <span className="ml-1.5 text-xs text-[#777b70]">
+                          <span className="ml-1.5 text-xs text-[#A9C3D9]">
                             {item.unit}
                           </span>
                         </td>
@@ -978,37 +1800,37 @@ function deleteItem(item: InventoryItem) {
                           <span
                             className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${
                               status === "out"
-                                ? "bg-red-50 text-red-700"
+                                ? "bg-red-500/10 text-red-300 ring-1 ring-red-400/30"
                                 : status === "low"
-                                  ? "bg-amber-50 text-amber-800"
-                                  : "bg-[#edf1e8] text-[#536747]"
+                                  ? "bg-amber-400/10 text-amber-300 ring-1 ring-amber-400/30"
+                                  : "bg-emerald-500/10 text-emerald-300 ring-1 ring-emerald-400/30"
                             }`}
                           >
                             {getStockLabel(item)}
                           </span>
                         </td>
 
-                        <td className="px-5 py-4 text-sm text-[#696d62]">
+                        <td className="px-5 py-4 text-sm text-[#A9C3D9]">
                           {formatCurrency(item.unitCost)}
                         </td>
 
-                        <td className="px-5 py-4 text-sm font-medium text-[#292c27]">
+                        <td className="px-5 py-4 text-sm font-medium text-[#E8F2FF]">
                           {formatCurrency(item.quantity * item.unitCost)}
                         </td>
 
                         <td className="px-5 py-4 text-sm">
                           {item.supplier && (
-                            <p className="text-[#4f554a]">{item.supplier}</p>
+                            <p className="text-[#C8DCEC]">{item.supplier}</p>
                           )}
 
                           {item.location && (
-                            <p className="mt-1 text-xs text-[#858779]">
+                            <p className="mt-1 text-xs text-[#8DAAC3]">
                               {item.location}
                             </p>
                           )}
 
                           {!item.supplier && !item.location && (
-                            <span className="text-[#a0a294]">—</span>
+                            <span className="text-[#708CA5]">—</span>
                           )}
                         </td>
 
@@ -1018,7 +1840,7 @@ function deleteItem(item: InventoryItem) {
                               type="button"
                               onClick={() => openEditForm(item)}
                               disabled={Boolean(storageError)}
-                              className="rounded-lg border border-[#deded3] px-3 py-1.5 text-xs font-medium text-[#485443] transition hover:bg-[#f4f3ed] disabled:opacity-50"
+                              className="rounded-lg border border-[#355979] bg-[#10263E] px-3 py-1.5 text-xs font-medium text-[#D5E9FB] transition hover:bg-[#183552] disabled:opacity-50"
                               aria-label={`Edit ${item.name}`}
                             >
                               Edit
@@ -1028,7 +1850,7 @@ function deleteItem(item: InventoryItem) {
                               type="button"
                               onClick={() => deleteItem(item)}
                               disabled={Boolean(storageError)}
-                              className="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-700 transition hover:bg-red-50 disabled:opacity-50"
+                              className="rounded-lg border border-red-700/60 bg-red-950/20 px-3 py-1.5 text-xs font-medium text-red-300 transition hover:bg-red-900/30 disabled:opacity-50"
                               aria-label={`Delete ${item.name}`}
                             >
                               Delete
@@ -1044,7 +1866,7 @@ function deleteItem(item: InventoryItem) {
           )}
 
           {loaded && items.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#deded3] px-5 py-3 text-xs text-[#858779]">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#294B6C] px-5 py-3 text-xs text-[#8DAAC3]">
               <span>
                 Inventory is stored locally in this browser.
               </span>
@@ -1056,6 +1878,7 @@ function deleteItem(item: InventoryItem) {
             </div>
           )}
         </section>
+        {/* Stock movements remain in the existing component, including purchase details and transaction history. */}
         <InventoryStockMovements
   items={items.map((item) => ({
     id: item.id,
@@ -1079,13 +1902,14 @@ function deleteItem(item: InventoryItem) {
   }}
 />
 
-        <p className="text-xs leading-5 text-[#858779]">
-          Inventory value is an estimate based on the costs you enter. This
-          version does not yet track purchase orders, stock movements, or
-          accounting adjustments.
+        <p className="text-xs leading-5 text-[#8DAAC3]">
+          Inventory value is an estimate based on recorded quantities and costs.
+          This preview stores inventory and stock movement history in this browser;
+          PostgreSQL integration, purchase orders, and accounting adjustments are
+          planned for a later phase.
         </p>
       </div>
-    </OpossumWorkspace>
+    </main>
   );
 }
 
@@ -1099,14 +1923,12 @@ function SummaryCard({
   detail: string;
 }) {
   return (
-    <div className="rounded-2xl border border-[#deded3] bg-white/80 p-5">
-      <p className="text-sm font-medium text-[#696d62]">{label}</p>
-
-      <p className="mt-3 break-words text-2xl font-semibold tracking-tight text-[#292c27]">
+    <div className="rounded-2xl border border-[#294B6C] bg-[#10263E] p-5 shadow-[inset_0_3px_0_rgba(216,135,72,0.50)]">
+      <p className="text-sm font-medium text-[#A9C3D9]">{label}</p>
+      <p className="mt-3 break-words text-3xl font-semibold tracking-tight text-white">
         {value}
       </p>
-
-      <p className="mt-2 text-xs text-[#858779]">{detail}</p>
+      <p className="mt-2 text-xs text-[#8DAAC3]">{detail}</p>
     </div>
   );
 }
