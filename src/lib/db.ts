@@ -6,15 +6,24 @@ if (!connectionString) {
 throw new Error("DATABASE_URL is not configured in .env.local");
 }
 // Prevent local development from accidentally accessing production.
+// Protect production data during local development.
 if (process.env.NODE_ENV !== "production") {
   const databaseUrl = new URL(connectionString);
+
   const databaseName = decodeURIComponent(
     databaseUrl.pathname.replace(/^\//, "")
   );
 
-  if (databaseName !== "opossum_migration_test") {
+  const databaseHost = databaseUrl.hostname;
+
+  const allowedHosts = ["localhost", "127.0.0.1"];
+
+  if (
+    databaseName !== "opossum_dev" ||
+    !allowedHosts.includes(databaseHost)
+  ) {
     throw new Error(
-      `DATABASE SAFETY CHECK FAILED: Local development cannot connect to "${databaseName}". Expected "opossum_migration_test".`
+      "DATABASE SAFETY CHECK FAILED: Local development must use the local opossum_dev database."
     );
   }
 }
