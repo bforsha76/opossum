@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-const DEVELOPMENT_WORKSPACE_ID = "5f1aa8d6-b11a-48f9-a540-608f74e65a49";
+const DEVELOPMENT_WORKSPACE_ID = "2203c8c2-0839-4c11-88f7-bfc08ac0f418";
+
 type MilestoneStatus = "not_started" | "in_progress" | "on_hold" | "completed";
 type MilestoneTask = { id: string; title: string; status: string; reference_number: string };
 type Milestone = {
@@ -40,15 +41,35 @@ function MilestonesPanel({ projectId, tasks }: { projectId: string; tasks: Task[
     if (!Array.isArray(data.milestones)) throw new Error("Invalid milestones response.");
     if (!signal?.aborted) setMilestones(data.milestones);
   }, [projectId]);
-  useEffect(() => {
-    const controller = new AbortController();
+ useEffect(() => {
+  const controller = new AbortController();
+
+  const timer = window.setTimeout(() => {
     setLoading(true);
     setError(null);
-    void load(controller.signal).catch((err: unknown) => {
-      if (!controller.signal.aborted) setError(err instanceof Error ? err.message : "Unable to load milestones.");
-    }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
-  }, [load]);
+
+    void load(controller.signal)
+      .catch((err: unknown) => {
+        if (!controller.signal.aborted) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Unable to load milestones."
+          );
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      });
+  }, 0);
+
+  return () => {
+    window.clearTimeout(timer);
+    controller.abort();
+  };
+}, [load]);
   const assignedElsewhere = new Set(milestones.filter((m) => m.id !== editingId).flatMap((m) => m.tasks.map((t) => t.id)));
   function clearForm() {
     setEditingId(null); setName(""); setDescription(""); setTargetDate("");
@@ -197,7 +218,14 @@ function MilestonesPanel({ projectId, tasks }: { projectId: string; tasks: Task[
 }
 
 type Priority = "Urgent" | "High" | "Normal" | "Low";
-type Tab = "Overview" | "Tasks" | "Milestones" | "Knowledge" | "Files" | "Activity";
+type Tab =
+  | "Overview"
+  | "Tasks"
+  | "Milestones"
+  | "Knowledge"
+  | "Files"
+  | "Activity"
+  | "Settings";
 type DatabaseProject = {
   id: string;
   reference_number: string;
@@ -249,6 +277,25 @@ function convertTasks(rows: DatabaseTask[]): Task[] {
 export default function ProjectWorkspacePage() {
   const { projectId } = useParams<{ projectId: string }>();
   const [project, setProject] = useState<DatabaseProject | null>(null);
+ const [editProjectName, setEditProjectName] = useState("");
+const [editProjectDescription, setEditProjectDescription] = useState("");
+
+const [editProjectStatus, setEditProjectStatus] =
+  useState("planning");
+
+const [editProjectPriority, setEditProjectPriority] =
+  useState("normal");
+  const [editProjectTargetDate, setEditProjectTargetDate] =
+  useState("");
+
+const [savingProjectSettings, setSavingProjectSettings] =
+  useState(false);
+
+const [projectSettingsError, setProjectSettingsError] =
+  useState<string | null>(null);
+
+const [projectSettingsSuccess, setProjectSettingsSuccess] =
+  useState<string | null>(null);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -262,19 +309,38 @@ export default function ProjectWorkspacePage() {
   const [focusedTaskId, setFocusedTaskId] = useState<string | null>(null);
   const taskElements = useRef<Record<string, HTMLDivElement | null>>({});
 
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const requestedTab = params.get("tab")?.toLowerCase();
-    const requestedTaskId = params.get("taskId");
-    const tabs: Tab[] = ["Overview", "Tasks", "Milestones", "Knowledge", "Files", "Activity"];
-    const matchingTab = tabs.find((item) => item.toLowerCase() === requestedTab);
+ useEffect(() => {
+  const params = new URLSearchParams(window.location.search);
+
+  const requestedTab = params.get("tab")?.toLowerCase();
+  const requestedTaskId = params.get("taskId");
+
+  const tabs: Tab[] = [
+    "Overview",
+    "Tasks",
+    "Milestones",
+    "Knowledge",
+    "Files",
+    "Activity",
+    "Settings",
+  ];
+
+  const matchingTab = tabs.find(
+    (item) => item.toLowerCase() === requestedTab
+  );
+
+  const timer = window.setTimeout(() => {
     if (requestedTaskId) {
       setTab("Tasks");
       setFocusedTaskId(requestedTaskId);
-    } else if (matchingTab) {
-      setTab(matchingTab);
+    } else {
+      setFocusedTaskId(null);
+      setTab(matchingTab ?? "Overview");
     }
-  }, [projectId]);
+  }, 0);
+
+  return () => window.clearTimeout(timer);
+}, [projectId]);
 
   useEffect(() => {
     if (loading || !focusedTaskId || tab !== "Tasks") return;
@@ -316,7 +382,20 @@ export default function ProjectWorkspacePage() {
         if (!Array.isArray(data.projects)) throw new Error("Invalid projects response.");
         const selected = data.projects.find((item) => item.id === projectId);
         if (!selected) throw new Error("Project not found.");
-        if (!controller.signal.aborted) setProject(selected);
+        if (!controller.signal.aborted) {
+  setProject(selected);
+
+  setEditProjectName(selected.name);
+  setEditProjectDescription(selected.description ?? "");
+  setEditProjectStatus(selected.status);
+  setEditProjectPriority(selected.priority);
+ setEditProjectTargetDate(
+  selected.target_completion_date?.slice(0, 10) ?? ""
+);
+
+  setProjectSettingsError(null);
+  setProjectSettingsSuccess(null);
+}
         await reloadTasks(controller.signal);
       } catch (err) {
         if (!controller.signal.aborted) setError(err instanceof Error ? err.message : "Unable to load project.");
@@ -327,7 +406,66 @@ export default function ProjectWorkspacePage() {
     void load();
     return () => controller.abort();
   }, [projectId, reloadTasks]);
+async function saveProjectSettings(
+  event: React.FormEvent<HTMLFormElement>
+) {
+  event.preventDefault();
 
+  if (!project || savingProjectSettings) {
+    return;
+  }
+
+  if (!editProjectName.trim()) {
+    setProjectSettingsError("Project name is required.");
+    return;
+  }
+
+  setSavingProjectSettings(true);
+  setProjectSettingsError(null);
+  setProjectSettingsSuccess(null);
+
+  try {
+    const response = await fetch("/api/projects", {
+      method: "PATCH",
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        workspaceId: DEVELOPMENT_WORKSPACE_ID,
+        projectId: project.id,
+        name: editProjectName.trim(),
+        description: editProjectDescription.trim(),
+        status: editProjectStatus,
+        priority: editProjectPriority,
+        targetCompletionDate: editProjectTargetDate || null,
+      }),
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(
+        data.error || `Unable to save project. HTTP ${response.status}`
+      );
+    }
+
+    if (!data.project) {
+      throw new Error("The server did not return the updated project.");
+    }
+
+    setProject(data.project as DatabaseProject);
+    setProjectSettingsSuccess("Project settings saved successfully.");
+  } catch (error) {
+    setProjectSettingsError(
+      error instanceof Error
+        ? error.message
+        : "Unable to save project settings."
+    );
+  } finally {
+    setSavingProjectSettings(false);
+  }
+}
   async function requestJson(url: string, method: "POST" | "PATCH", body: object) {
     const response = await fetch(url, {
       method,
@@ -488,7 +626,7 @@ export default function ProjectWorkspacePage() {
 
             <section className="rounded-2xl border border-[#294563] bg-[#10263E] p-5 sm:p-8">
               <nav aria-label="Project workspace sections" className="flex flex-wrap gap-2 border-b border-[#294563] pb-4">
-                {(["Overview", "Tasks", "Milestones", "Knowledge", "Files", "Activity"] as Tab[]).map((item) => (
+                {(["Overview", "Tasks", "Milestones", "Knowledge", "Files", "Activity", "Settings"] as Tab[]).map((item) => (
                   <button key={item} type="button" onClick={() => setTab(item)}
                     aria-current={tab === item ? "page" : undefined}
                     className={`rounded-lg px-4 py-2 text-sm font-medium transition ${tab === item ? "bg-[#2563EB] text-white" : "bg-[#142D48] text-[#93C5FD] hover:bg-[#1B3856]"}`}>
@@ -698,7 +836,156 @@ export default function ProjectWorkspacePage() {
               {tab === "Knowledge" && <div className="mt-6"><h2 className="text-xl font-semibold">Related Knowledge</h2><p className="mt-2 text-sm text-[#A9BCD2]">Project-linked knowledge records will be integrated in a later step.</p></div>}
               {tab === "Files" && <div className="mt-6"><h2 className="text-xl font-semibold">Project Files</h2><p className="mt-2 text-sm text-[#A9BCD2]">File attachments are planned; uploads are not yet enabled.</p></div>}
               {tab === "Activity" && <div className="mt-6"><h2 className="text-xl font-semibold">Project Activity</h2><p className="mt-2 text-sm text-[#A9BCD2]">An activity timeline will be added in a future step.</p></div>}
+           {tab === "Settings" && (
+  <div className="mt-6 max-w-3xl">
+
+    <div className="mb-7">
+      <h2 className="text-2xl font-semibold text-[#EAF2FC]">
+        Project Settings
+      </h2>
+
+      <p className="mt-2 text-sm text-[#A9BCD2]">
+        Manage your project&apos;s information and configuration.
+      </p>
+    </div>
+
+    <form
+      onSubmit={saveProjectSettings}
+      className="rounded-2xl border border-[#294563] bg-[#142D48] p-6"
+    >
+
+      <label className="block text-sm font-medium">
+        Project Name
+
+        <input
+          required
+          maxLength={200}
+          value={editProjectName}
+          onChange={(event) =>
+            setEditProjectName(event.target.value)
+          }
+          className="mt-2 w-full rounded-xl border border-[#365B80] bg-[#071525] px-4 py-3 text-white outline-none focus:border-[#60A5FA]"
+        />
+      </label>
+
+      <label className="mt-6 block text-sm font-medium">
+        Description
+
+        <textarea
+          value={editProjectDescription}
+          onChange={(event) =>
+            setEditProjectDescription(event.target.value)
+          }
+          rows={4}
+          className="mt-2 w-full rounded-xl border border-[#365B80] bg-[#071525] px-4 py-3 text-white outline-none focus:border-[#60A5FA]"
+        />
+      </label>
+
+      <div className="mt-6 grid gap-5 sm:grid-cols-2">
+
+        <label className="block text-sm font-medium">
+          Project Status
+
+          <select
+            value={editProjectStatus}
+            onChange={(event) =>
+              setEditProjectStatus(event.target.value)
+            }
+            className="mt-2 w-full rounded-xl border border-[#365B80] bg-[#071525] px-4 py-3 text-white"
+          >
+            <option value="planning">Planning</option>
+            <option value="active">Active</option>
+            <option value="on_hold">On Hold</option>
+            <option value="completed">Completed</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+        </label>
+
+        <label className="block text-sm font-medium">
+          Priority
+
+          <select
+            value={editProjectPriority}
+            onChange={(event) =>
+              setEditProjectPriority(event.target.value)
+            }
+            className="mt-2 w-full rounded-xl border border-[#365B80] bg-[#071525] px-4 py-3 text-white"
+          >
+            <option value="low">Low</option>
+            <option value="normal">Normal</option>
+            <option value="high">High</option>
+            <option value="urgent">Urgent</option>
+          </select>
+        </label>
+       <label className="mt-6 block text-sm font-medium">
+  Target Completion Date
+
+  <input
+    type="date"
+    value={editProjectTargetDate}
+    onChange={(event) =>
+      setEditProjectTargetDate(event.target.value)
+    }
+    className="mt-2 w-full rounded-xl border border-[#365B80] bg-[#071525] px-4 py-3 text-white outline-none focus:border-[#60A5FA]"
+  />
+
+  <span className="mt-2 block text-xs text-[#A9BCD2]">
+    Set or change the project&apos;s expected completion date.
+    Leave blank to remove the deadline.
+  </span>
+</label>
+
+      </div>
+
+      {projectSettingsError && (
+        <p
+          role="alert"
+          className="mt-6 rounded-xl border border-red-500/40 bg-red-950/40 p-4 text-sm text-red-300"
+        >
+          {projectSettingsError}
+        </p>
+      )}
+
+      {projectSettingsSuccess && (
+        <p
+          role="status"
+          className="mt-6 rounded-xl border border-green-500/40 bg-green-950/30 p-4 text-sm text-green-300"
+        >
+          {projectSettingsSuccess}
+        </p>
+      )}
+
+      <div className="mt-8 flex justify-end border-t border-[#294563] pt-6">
+
+        <button
+          type="submit"
+          disabled={savingProjectSettings || !editProjectName.trim()}
+          className="rounded-xl bg-[#60A5FA] px-6 py-3 text-sm font-bold text-[#071525] transition hover:bg-[#93C5FD] disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {savingProjectSettings
+            ? "Saving Changes..."
+            : "Save Project Settings"}
+        </button>
+
+      </div>
+
+    </form>
+
+    <div className="mt-6 rounded-xl border border-[#294563] bg-[#10263E] p-5">
+      <h3 className="font-semibold">
+        Project Lifecycle
+      </h3>
+
+      <p className="mt-2 text-sm text-[#A9BCD2]">
+        Archive, restore, and permanent deletion controls will be
+        added after lifecycle permissions and safeguards are verified.
+      </p>
+    </div>
+
+  </div>
+)}
             </section>
+
           </div>
         ) : null}
       </div>

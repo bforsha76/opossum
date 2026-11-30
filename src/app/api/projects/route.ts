@@ -353,8 +353,42 @@ const uuid = new RegExp(
       return NextResponse.json({ message: "Workflow stage updated.", project: result.rows[0] });
     }
 
-    const { workspaceId, projectId, name, description, status, priority } =
-      input;
+const {
+  workspaceId,
+  projectId,
+  name,
+  description,
+  status,
+  priority,
+  targetCompletionDate,
+} = input;
+  if (
+  targetCompletionDate !== undefined &&
+  targetCompletionDate !== null &&
+  (
+    typeof targetCompletionDate !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(targetCompletionDate)
+  )
+) {
+  return NextResponse.json(
+    { error: "Target completion date must use YYYY-MM-DD format." },
+    { status: 400 }
+  );
+}
+
+if (typeof targetCompletionDate === "string") {
+  const parsedDate = new Date(`${targetCompletionDate}T00:00:00Z`);
+
+  if (
+    Number.isNaN(parsedDate.getTime()) ||
+    parsedDate.toISOString().slice(0, 10) !== targetCompletionDate
+  ) {
+    return NextResponse.json(
+      { error: "Invalid target completion date." },
+      { status: 400 }
+    );
+  }
+}
 
     const uuidPattern =
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -459,12 +493,17 @@ const uuid = new RegExp(
     const result = await db.query(
       `
       UPDATE projects AS p
-      SET
-        name = $3,
-        description = $4,
-        status = $5,
-        priority = $6,
-        updated_at = NOW()
+    SET
+  name = $3,
+  description = $4,
+  status = $5,
+  priority = $6,
+  target_completion_date =
+    CASE
+      WHEN $7::boolean THEN $8::date
+      ELSE p.target_completion_date
+    END,
+  updated_at = NOW()
       FROM opossum_records AS r
       WHERE p.workspace_id = $1
         AND p.record_id = $2
@@ -482,18 +521,21 @@ const uuid = new RegExp(
         p.owner_user_id,
         p.created_at,
         p.updated_at,
+        p.target_completion_date,
         r.lifecycle_status
       `,
-      [
-        workspaceId,
-        projectId,
-        name.trim(),
-        typeof description === "string"
-          ? description.trim()
-          : null,
-        status,
-        priority,
-      ]
+   [
+  workspaceId,
+  projectId,
+  name.trim(),
+  typeof description === "string"
+    ? description.trim()
+    : null,
+  status,
+  priority,
+  Object.prototype.hasOwnProperty.call(input, "targetCompletionDate"),
+  targetCompletionDate ?? null,
+]
     );
 
     if (result.rowCount === 0) {
