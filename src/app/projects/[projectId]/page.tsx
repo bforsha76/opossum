@@ -312,6 +312,8 @@ const [projectSettingsError, setProjectSettingsError] =
 
 const [projectSettingsSuccess, setProjectSettingsSuccess] =
   useState<string | null>(null);
+  const [archivingProject, setArchivingProject] = useState(false);
+  const [archiveProjectError, setArchiveProjectError] = useState<string | null>(null);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -412,6 +414,7 @@ const [projectSettingsSuccess, setProjectSettingsSuccess] =
 
   setProjectSettingsError(null);
   setProjectSettingsSuccess(null);
+  setArchiveProjectError(null);
 }
         await reloadTasks(controller.signal);
       } catch (err) {
@@ -428,7 +431,7 @@ async function saveProjectSettings(
 ) {
   event.preventDefault();
 
-  if (!project || savingProjectSettings) {
+  if (!project || savingProjectSettings || archivingProject) {
     return;
   }
 
@@ -510,6 +513,48 @@ async function saveProjectSettings(
     setSavingProjectSettings(false);
   }
 }
+  // Archive only the central lifecycle record. Project data is preserved.
+  async function archiveCurrentProject() {
+    if (!project || project.id !== projectId || project.lifecycle_status !== "active" ||
+        archivingProject || savingProjectSettings || busy) return;
+
+    const confirmed = window.confirm(
+      `Archive ${project.reference_number} - ${project.name}?\n\n` +
+      "The project will be removed from the active portfolio and financial totals. " +
+      "Saved project data, tasks, and milestones will be preserved. " +
+      "Unsaved settings will not be saved. You can restore the project from Archived Projects."
+    );
+    if (!confirmed) return;
+
+    setArchiveProjectError(null);
+    setArchivingProject(true);
+    try {
+      const response = await fetch("/api/projects/lifecycle", {
+        method: "PATCH",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          workspaceId: DEVELOPMENT_WORKSPACE_ID,
+          projectId: project.id,
+          action: "archive",
+        }),
+      });
+      const data: { error?: string; project?: { id: string; lifecycle_status: string } } =
+        await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || `Unable to archive project (HTTP ${response.status}).`);
+      }
+      if (data.project?.id !== project.id || data.project.lifecycle_status !== "archived") {
+        throw new Error("The archive result could not be confirmed. Return to All Projects and check its status before retrying.");
+      }
+      // A full navigation fetches current active projects and workspace tasks.
+      window.location.replace("/projects");
+    } catch (error) {
+      setArchiveProjectError(error instanceof Error ? error.message : "Unable to archive project.");
+      setArchivingProject(false);
+    }
+  }
+
   async function requestJson(url: string, method: "POST" | "PATCH", body: object) {
     const response = await fetch(url, {
       method,
@@ -672,7 +717,7 @@ async function saveProjectSettings(
             <section className="rounded-2xl border border-[#294563] bg-[#10263E] p-5 sm:p-8">
               <nav aria-label="Project workspace sections" className="flex flex-wrap gap-2 border-b border-[#294563] pb-4">
                 {(["Overview", "Tasks", "Milestones", "Knowledge", "Files", "Activity", "Settings"] as Tab[]).map((item) => (
-                  <button key={item} type="button" onClick={() => setTab(item)}
+                  <button key={item} type="button" disabled={archivingProject} onClick={() => setTab(item)}
                     aria-current={tab === item ? "page" : undefined}
                     className={`rounded-lg px-4 py-2 text-sm font-medium transition ${tab === item ? "bg-[#2563EB] text-white" : "bg-[#142D48] text-[#93C5FD] hover:bg-[#1B3856]"}`}>
                     {item}
@@ -898,6 +943,7 @@ async function saveProjectSettings(
       onSubmit={saveProjectSettings}
       className="rounded-2xl border border-[#294563] bg-[#142D48] p-6"
     >
+      <fieldset disabled={archivingProject || savingProjectSettings} className="min-w-0 disabled:opacity-70">
 
       <label className="block text-sm font-medium">
         Project Name
@@ -1034,7 +1080,7 @@ async function saveProjectSettings(
 
         <button
           type="submit"
-          disabled={savingProjectSettings || !editProjectName.trim()}
+          disabled={archivingProject || savingProjectSettings || !editProjectName.trim()}
           className="rounded-xl bg-[#60A5FA] px-6 py-3 text-sm font-bold text-[#071525] transition hover:bg-[#93C5FD] disabled:cursor-not-allowed disabled:opacity-50"
         >
           {savingProjectSettings
@@ -1044,18 +1090,33 @@ async function saveProjectSettings(
 
       </div>
 
+      </fieldset>
     </form>
 
-    <div className="mt-6 rounded-xl border border-[#294563] bg-[#10263E] p-5">
-      <h3 className="font-semibold">
-        Project Lifecycle
-      </h3>
-
-      <p className="mt-2 text-sm text-[#A9BCD2]">
-        Archive, restore, and permanent deletion controls will be
-        added after lifecycle permissions and safeguards are verified.
+    <section className="mt-6 rounded-xl border border-amber-500/30 bg-[#10263E] p-5" aria-label="Project lifecycle">
+      <h3 className="font-semibold text-[#EAF2FC]">Project Lifecycle</h3>
+      <p className="mt-2 text-sm leading-6 text-[#A9BCD2]">
+        Archiving removes this project from active workflows and portfolio financial totals.
+        Saved project details, financial values, tasks, milestones, and relationships are retained.
+        Restore the project from Archived Projects to resume work.
       </p>
-    </div>
+      <p className="mt-3 text-xs text-[#A9BCD2]">
+        Only workspace owners and administrators can archive or restore projects. Permanent deletion is not available.
+      </p>
+      {archiveProjectError && (
+        <p role="alert" className="mt-4 rounded-lg border border-red-500/40 bg-red-950/30 p-3 text-sm text-red-300">
+          {archiveProjectError}
+        </p>
+      )}
+      <button
+        type="button"
+        disabled={archivingProject || savingProjectSettings || busy || project.lifecycle_status !== "active"}
+        onClick={() => void archiveCurrentProject()}
+        className="mt-5 rounded-xl border border-amber-500/50 bg-amber-950/30 px-5 py-3 text-sm font-semibold text-amber-200 transition hover:bg-amber-950/60 disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        {archivingProject ? "Archiving Project..." : "Archive Project"}
+      </button>
+    </section>
 
   </div>
 )}

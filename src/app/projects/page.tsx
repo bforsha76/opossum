@@ -206,7 +206,132 @@ function summarizeProjectValues(projects: DatabaseProject[]) {
   return summary;
 }
 
+// OPOSSUM CORE - Archived projects are loaded separately from the active portfolio.
+type ArchivedProject = DatabaseProject & { archived_at: string | null };
+
+function ArchivedProjectsView({ onBack }: { onBack: () => void }) {
+  const [projects, setProjects] = useState<ArchivedProject[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
+  const [reloadVersion, setReloadVersion] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function loadArchivedProjects() {
+      try {
+        const response = await fetch(
+          `/api/projects/lifecycle?workspaceId=${DEVELOPMENT_WORKSPACE_ID}`,
+          { credentials: "same-origin", cache: "no-store", signal: controller.signal }
+        );
+        const data: { projects?: ArchivedProject[]; error?: string } = await response.json();
+        if (!response.ok) throw new Error(data.error || `Unable to load archived projects (HTTP ${response.status}).`);
+        if (!Array.isArray(data.projects) || data.projects.some((project) => project.lifecycle_status !== "archived")) {
+          throw new Error("Invalid archived projects response.");
+        }
+        if (!controller.signal.aborted) setProjects(data.projects);
+      } catch (error) {
+        if (!controller.signal.aborted) setLoadError(error instanceof Error ? error.message : "Unable to load archived projects.");
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }
+    void loadArchivedProjects();
+    return () => controller.abort();
+  }, [reloadVersion]);
+
+  function retryLoad() {
+    setProjects([]);
+    setLoadError(null);
+    setRestoreError(null);
+    setLoading(true);
+    setReloadVersion((current) => current + 1);
+  }
+
+  async function restoreProject(project: ArchivedProject) {
+    if (restoringId || loading || loadError) return;
+    if (!window.confirm(`Restore ${project.reference_number} - ${project.name}?\n\nThe project will return to the active portfolio with its saved information and eligible financial value.`)) return;
+
+    setRestoringId(project.id);
+    setRestoreError(null);
+    try {
+      const response = await fetch("/api/projects/lifecycle", {
+        method: "PATCH",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ workspaceId: DEVELOPMENT_WORKSPACE_ID, projectId: project.id, action: "restore" }),
+      });
+      const data: { error?: string; project?: { id: string; lifecycle_status: string } } = await response.json();
+      if (!response.ok) throw new Error(data.error || `Unable to restore project (HTTP ${response.status}).`);
+      if (data.project?.id !== project.id || data.project.lifecycle_status !== "active") {
+        throw new Error("The restore result could not be confirmed. Refresh the archived list before retrying.");
+      }
+      // Reload active projects and tasks together; never merge a lifecycle-only response.
+      window.location.replace("/projects");
+    } catch (error) {
+      setRestoreError(error instanceof Error ? error.message : "Unable to restore project.");
+      setRestoringId(null);
+    }
+  }
+
+  return (
+    <main className="min-h-screen bg-[#071525] px-4 py-8 text-[#E8F2FF] sm:px-8">
+      <div className="mx-auto max-w-[1600px]">
+        <header className="flex flex-wrap items-start justify-between gap-5 border-b border-[#244A6A] pb-7">
+          <div>
+            <button type="button" onClick={onBack} disabled={restoringId !== null} className="text-sm font-medium text-[#9FC9EC] hover:text-white disabled:opacity-50">Back to Projects</button>
+            <p className="mt-6 text-xs font-semibold uppercase tracking-[0.23em] text-[#60A5FA]">OPOSSUM CORE / MODULE 01</p>
+            <h1 className="mt-2 text-4xl font-semibold tracking-tight">Archived Projects</h1>
+            <p className="mt-3 max-w-3xl text-sm leading-6 text-[#A5BFD6]">Archived projects are retained but excluded from active workflows and portfolio financial totals. Restoring a project reinstates its original information and workflow stage.</p>
+          </div>
+          <button type="button" onClick={retryLoad} disabled={loading || restoringId !== null} className="rounded-xl border border-[#355979] bg-[#142D48] px-5 py-3 text-sm font-semibold text-[#93C5FD] hover:bg-[#1B3856] disabled:opacity-50">Refresh Archived List</button>
+        </header>
+        <section aria-label="Archived project records" className="mt-7 rounded-2xl border border-[#294B6C] bg-[#0C2036] p-5 sm:p-6">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-xl font-semibold text-white">Retained Project Records</h2>
+            {!loading && !loadError && <span className="rounded-full border border-[#365B80] bg-[#142D48] px-4 py-2 text-sm font-semibold text-[#93C5FD]">{projects.length} archived</span>}
+          </div>
+          <p className="mb-4 text-xs text-[#A9C3D9]">Only workspace owners and administrators can view and restore archived projects. Permanent deletion is disabled.</p>
+          {restoreError && <p role="alert" className="mb-4 rounded-xl border border-red-500/40 bg-red-950/30 p-4 text-sm text-red-300">{restoreError}</p>}
+          {loading ? (
+            <p role="status" className="py-6 text-sm text-[#A9C3D9]">Loading archived projects...</p>
+          ) : loadError ? (
+            <p role="alert" className="rounded-xl border border-amber-500/30 bg-amber-950/20 p-4 text-sm text-amber-200">{loadError}</p>
+          ) : projects.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-[#365B80] p-6 text-sm text-[#A9C3D9]">There are no archived projects in this workspace.</div>
+          ) : (
+            <div className="overflow-x-auto rounded-xl border border-[#284663]">
+              <table className="w-full min-w-[840px] text-left text-sm">
+                <thead className="bg-[#142E49] text-xs uppercase tracking-wider text-[#A7C7E2]"><tr>
+                  <th scope="col" className="p-4">Project</th>
+                  <th scope="col" className="p-4">Business Status</th>
+                  <th scope="col" className="p-4">Workflow Stage</th>
+                  <th scope="col" className="p-4 text-right">Stored Value (USD)</th>
+                  <th scope="col" className="p-4">Archived On</th>
+                  <th scope="col" className="p-4">Action</th>
+                </tr></thead>
+                <tbody>{projects.map((project) => (
+                  <tr key={project.id} className="border-t border-[#284663]">
+                    <td className="p-4"><span className="block text-xs text-[#8ABAF1]">{project.reference_number}</span><span className="font-semibold">{project.name}</span></td>
+                    <td className="p-4 capitalize">{project.status.replaceAll("_", " ")}</td>
+                    <td className="p-4 capitalize">{project.workflow_stage}</td>
+                    <td className="p-4 whitespace-nowrap text-right font-semibold tabular-nums text-[#A9C3D9]">{displayProjectValue(project.project_value)}</td>
+                    <td className="p-4 whitespace-nowrap">{project.archived_at ? new Date(project.archived_at).toLocaleDateString("en-US") : "Not recorded"}</td>
+                    <td className="p-4"><button type="button" disabled={restoringId !== null} onClick={() => void restoreProject(project)} aria-label={`Restore ${project.name}`} className="whitespace-nowrap rounded-lg border border-emerald-500/40 bg-emerald-950/30 px-4 py-2 text-xs font-semibold text-[#6EE7B7] hover:bg-emerald-950/60 disabled:opacity-50">{restoringId === project.id ? "Restoring..." : "Restore Project"}</button></td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      </div>
+    </main>
+  );
+}
+
 export default function ProjectsPage() {
+  const [showArchivedProjects, setShowArchivedProjects] = useState(false);
   const [portfolioView, setPortfolioView] = useState<"board" | "table">("board");
   const [portfolioSearch, setPortfolioSearch] = useState("");
   const [portfolioPriority, setPortfolioPriority] = useState("all");
@@ -732,6 +857,9 @@ const projectAttentionList = databaseProjects
       </article>
     );
   };
+  if (showArchivedProjects) {
+    return <ArchivedProjectsView onBack={() => setShowArchivedProjects(false)} />;
+  }
   return (
     <main className="min-h-screen bg-[#071525] px-4 py-8 text-[#E8F2FF] sm:px-8">
       <div className="mx-auto max-w-[1600px]">
@@ -743,6 +871,8 @@ const projectAttentionList = databaseProjects
             <p className="mt-3 text-sm text-[#A5BFD6]">Your portfolio, workflows, and project operations in one place.</p>
             <div className="mt-4 h-1 w-28 rounded-full bg-gradient-to-r from-[#60A5FA] to-transparent" />
           </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" disabled={movingProjectId !== null || creatingProject} onClick={() => setShowArchivedProjects(true)} className="rounded-xl border border-[#355979] bg-[#142D48] px-5 py-3 text-sm font-semibold text-[#93C5FD] transition hover:bg-[#1B3856] disabled:opacity-50">Archived Projects</button>
 <button
   type="button"
   onClick={() => {
@@ -753,6 +883,7 @@ const projectAttentionList = databaseProjects
 >
   + New Project
 </button>
+          </div>
         </header>
         <section className="mt-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Portfolio metrics">
           {[
