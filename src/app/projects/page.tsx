@@ -100,8 +100,10 @@ type Task = {
   sequence: number;
   dueDate: string | null;
 };
+
 type DatabaseTaskForWorkspace = {
   id: string;
+  project_record_id: string;
   title: string;
   status: string;
   priority: string;
@@ -127,15 +129,7 @@ function convertDatabaseTask(
     dueDate: task.due_date ?? null,
   };
 }
-
-type Project = {
-  id: string;
-  name: string;
-  description: string;
-  status: "Planning" | "Active" | "On Hold" | "Completed" | "Cancelled";
-  priority?: "low" | "normal" | "high" | "urgent";
-  tasks: Task[];
-};type WorkflowStage = "planning" | "design" | "execution" | "review" | "completed";
+type WorkflowStage = "planning" | "design" | "execution" | "review" | "completed";
 type DatabaseProject = {
   id: string;
   reference_number: string;
@@ -150,205 +144,141 @@ type DatabaseProject = {
   updated_at: string;
  target_completion_date?: string | null;
 };
-function convertDatabaseProject(
-  project: DatabaseProject,
-  tasks: Task[]
-): Project {
-  const statusMap: Record<
-    DatabaseProject["status"],
-    Project["status"]
-  > = {
-    planning: "Planning",
-    active: "Active",
-    on_hold: "On Hold",
-    completed: "Completed",
-    cancelled: "Cancelled",
-  };
-
- return {
-  id: project.id,
-  name: project.name,
-  description: project.description ?? "",
-  status: statusMap[project.status],
-  priority: project.priority as Project["priority"],
-  tasks,
-};
-}
 
 export default function ProjectsPage() {
   const [portfolioView, setPortfolioView] = useState<"board" | "table">("board");
   const [portfolioSearch, setPortfolioSearch] = useState("");
   const [portfolioPriority, setPortfolioPriority] = useState("all");
-  const [postgresWorkspaceProjects, setPostgresWorkspaceProjects] =
-  useState<Project[]>([]);
 
-const [postgresWorkspaceLoading, setPostgresWorkspaceLoading] =
-  useState(false);
+  // OPOSSUM CORE - Consolidated PostgreSQL workspace data
 
-const [postgresWorkspaceError, setPostgresWorkspaceError] =
-  useState<string | null>(null);
- useEffect(() => {
-  const controller = new AbortController();
+  const [databaseProjects, setDatabaseProjects] =
+    useState<DatabaseProject[]>([]);
 
-  async function loadPostgresWorkspace() {
-    setPostgresWorkspaceLoading(true);
-    setPostgresWorkspaceError(null);
+  const [databaseTasks, setDatabaseTasks] =
+    useState<DatabaseTaskForWorkspace[]>([]);
 
-    try {
-   const workspaceId = DEVELOPMENT_WORKSPACE_ID;
+  const [databaseProjectsLoading, setDatabaseProjectsLoading] =
+    useState(true);
 
-      const projectResponse = await fetch(
-        `/api/projects?workspaceId=${workspaceId}`,
-        {
-          credentials: "same-origin",
-          cache: "no-store",
-          signal: controller.signal,
-        }
-      );
+  const [databaseProjectsError, setDatabaseProjectsError] =
+    useState<string | null>(null);
 
-      if (!projectResponse.ok) {
-        throw new Error("Unable to load PostgreSQL projects.");
-      }
+  const [postgresWorkspaceLoading, setPostgresWorkspaceLoading] =
+    useState(true);
 
-      const projectData: {
-        projects: DatabaseProject[];
-      } = await projectResponse.json();
+  const [postgresWorkspaceError, setPostgresWorkspaceError] =
+    useState<string | null>(null);
 
-      const convertedProjects = await Promise.all(
-        projectData.projects.map(async (project) => {
-          const taskResponse = await fetch(
-            `/api/tasks?workspaceId=${workspaceId}&projectId=${project.id}`,
-            {
-              credentials: "same-origin",
-              cache: "no-store",
-              signal: controller.signal,
-            }
-          );
+  const [movingProjectId, setMovingProjectId] =
+    useState<string | null>(null);
 
-          if (!taskResponse.ok) {
-            throw new Error(
-              `Unable to load tasks for ${project.name}.`
-            );
-          }
+  const [draggedProjectId, setDraggedProjectId] =
+    useState<string | null>(null);
 
-          const taskData: {
-            tasks: DatabaseTaskForWorkspace[];
-          } = await taskResponse.json();
+  const [workflowError, setWorkflowError] =
+    useState<string | null>(null);
 
-          const tasks = taskData.tasks
-       .map(convertDatabaseTask)
-.sort((a, b) => a.sequence - b.sequence)
-.map((task, index) => ({
-  ...task,
-  sequence: index + 1,
-}));
-
-          return convertDatabaseProject(project, tasks);
-        })
-      );
-
-
-        setPostgresWorkspaceProjects(convertedProjects);
-        console.table(
-  convertedProjects.map((project) => ({
-    Project: project.name,
-    Status: project.status,
-    Tasks: project.tasks.length,
-    Completed: project.tasks.filter((task) => task.completed).length,
-    Progress:
-      project.tasks.length === 0
-        ? "0%"
-        : `${Math.round(
-            (project.tasks.filter((task) => task.completed).length /
-              project.tasks.length) *
-              100
-          )}%`,
-  }))
-);
-
-    } catch (error) {
-      if (controller.signal.aborted) return;
-
-      setPostgresWorkspaceError(
-        error instanceof Error
-          ? error.message
-          : "Unable to load PostgreSQL workspace."
-      );
-    } finally {
-      if (!controller.signal.aborted) {
-        setPostgresWorkspaceLoading(false);
-      }
-    }
-  }
-
-  void loadPostgresWorkspace();
-
-  return () => controller.abort();
-}, []);
-  const [databaseProjects, setDatabaseProjects] = useState<DatabaseProject[]>([]);
-  const [movingProjectId, setMovingProjectId] = useState<string | null>(null);
-  const [draggedProjectId, setDraggedProjectId] = useState<string | null>(null);
-  const [workflowError, setWorkflowError] = useState<string | null>(null);
-const [databaseProjectsLoading, setDatabaseProjectsLoading] = useState(false);
-const [databaseProjectsError, setDatabaseProjectsError] = useState<string | null>(null);
-
-
-  useState<string | null>(null);
-
-
-useEffect(() => {
-  const controller = new AbortController();
-
-  async function loadDatabaseProjects() {
-    setDatabaseProjectsLoading(true);
-    setDatabaseProjectsError(null);
-
-    try {
+  useEffect(() => {
+    const controller = new AbortController();
     const workspaceId = DEVELOPMENT_WORKSPACE_ID;
 
-      const response = await fetch(
-        `/api/projects?workspaceId=${workspaceId}`,
-        {
-          credentials: "same-origin",
-          cache: "no-store",
-          signal: controller.signal,
-        }
-      );
-
-      if (!response.ok) {
-        throw new Error(
-          `Unable to load database projects (HTTP ${response.status}).`
+    // Retrieve all active workspace projects.
+    async function loadProjects() {
+      try {
+        const response = await fetch(
+          `/api/projects?workspaceId=${workspaceId}`,
+          {
+            credentials: "same-origin",
+            cache: "no-store",
+            signal: controller.signal,
+          }
         );
-      }
 
-      const data: {
-        projects: DatabaseProject[];
-      } = await response.json();
+        if (!response.ok) {
+          throw new Error(
+            `Unable to load projects (HTTP ${response.status}).`
+          );
+        }
 
-      if (!Array.isArray(data.projects)) {
-        throw new Error("Invalid projects response.");
-      }
+        const data: {
+          projects: DatabaseProject[];
+        } = await response.json();
 
-      setDatabaseProjects(data.projects);
-    } catch (error) {
-      if (controller.signal.aborted) return;
+        if (!Array.isArray(data.projects)) {
+          throw new Error("Invalid projects response.");
+        }
 
-      setDatabaseProjectsError(
-        error instanceof Error
-          ? error.message
-          : "Unable to load database projects."
-      );
-    } finally {
-      if (!controller.signal.aborted) {
-        setDatabaseProjectsLoading(false);
+        if (!controller.signal.aborted) {
+          setDatabaseProjects(data.projects);
+          setDatabaseProjectsError(null);
+        }
+      } catch (error) {
+        if (controller.signal.aborted) return;
+
+        setDatabaseProjectsError(
+          error instanceof Error
+            ? error.message
+            : "Unable to load database projects."
+        );
+      } finally {
+        if (!controller.signal.aborted) {
+          setDatabaseProjectsLoading(false);
+        }
       }
     }
-  }
 
-  void loadDatabaseProjects();
+    // Retrieve all active workspace tasks in one request.
+    async function loadTasks() {
+      try {
+        const response = await fetch(
+          `/api/tasks?workspaceId=${workspaceId}&scope=workspace`,
+          {
+            credentials: "same-origin",
+            cache: "no-store",
+            signal: controller.signal,
+          }
+        );
 
-  return () => controller.abort();
-}, []);
+        if (!response.ok) {
+          throw new Error(
+            `Unable to load workspace tasks (HTTP ${response.status}).`
+          );
+        }
+
+        const data: {
+          tasks: DatabaseTaskForWorkspace[];
+        } = await response.json();
+
+        if (!Array.isArray(data.tasks)) {
+          throw new Error("Invalid workspace tasks response.");
+        }
+
+        if (!controller.signal.aborted) {
+          setDatabaseTasks(data.tasks);
+          setPostgresWorkspaceError(null);
+        }
+      } catch (error) {
+        if (controller.signal.aborted) return;
+
+        setPostgresWorkspaceError(
+          error instanceof Error
+            ? error.message
+            : "Unable to load workspace tasks."
+        );
+      } finally {
+        if (!controller.signal.aborted) {
+          setPostgresWorkspaceLoading(false);
+        }
+      }
+    }
+
+    // Load projects and tasks concurrently.
+    void loadProjects();
+    void loadTasks();
+
+    return () => controller.abort();
+  }, []);
 
 const [name, setName] = useState("");
 const [description, setDescription] = useState("");
@@ -510,15 +440,48 @@ async function createProject(event: React.FormEvent<HTMLFormElement>) {
       setDraggedProjectId(null);
     }
   }
-  const projectTaskMap = new Map(postgresWorkspaceProjects.map((project) => [project.id, project.tasks]));
-  const attentionCount = databaseProjects.filter((project) => project.status === "on_hold" || project.priority === "urgent").length;
+    // OPOSSUM CORE - Group workspace tasks by project
+
+  const projectTaskMap = new Map<string, Task[]>();
+
+  for (const databaseTask of databaseTasks) {
+    const projectId = databaseTask.project_record_id;
+    const task = convertDatabaseTask(databaseTask);
+
+    const existingTasks = projectTaskMap.get(projectId);
+
+    if (existingTasks) {
+      existingTasks.push(task);
+    } else {
+      projectTaskMap.set(projectId, [task]);
+    }
+  }
   const activePortfolioCount = databaseProjects.filter((project) => project.status === "active").length;
   const completedPortfolioCount = databaseProjects.filter((project) => portfolioStage(project) === "completed").length;
   const todayISO = new Date().toLocaleDateString("sv-SE");
-  const overduePortfolioCount = databaseProjects.filter((project) =>
+  const needsAttentionCount = databaseProjects.filter((project) => {
+  if (
+    project.status === "completed" ||
+    project.status === "cancelled"
+  ) {
+    return false;
+  }
 
-    (projectTaskMap.get(project.id) ?? []).some((task) => !task.completed && task.dueDate && task.dueDate.slice(0, 10) < todayISO)
-  ).length;
+  const tasks = projectTaskMap.get(project.id) ?? [];
+
+  const hasOverdueTasks = tasks.some(
+    (task) =>
+      !task.completed &&
+      task.dueDate &&
+      task.dueDate.slice(0, 10) < todayISO
+  );
+
+  return (
+    project.status === "on_hold" ||
+    project.priority === "urgent" ||
+    hasOverdueTasks
+  );
+}).length;
   const statusNames: Record<DatabaseProject["status"], string> = {
     planning: "Planning", active: "Active", on_hold: "On hold", completed: "Completed", cancelled: "Cancelled",
   };
@@ -635,7 +598,9 @@ const projectAttentionList = databaseProjects
     </div>
   );
 })()}
-        <div className="mt-4 flex items-center justify-between text-xs text-[#AFC7DC]"><span>{postgresWorkspaceLoading ? (
+   {/* OPOSSUM CORE - Project Task Progress */}
+
+{postgresWorkspaceLoading ? (
   <p className="mt-4 text-xs text-[#93C5FD]">
     Loading tasks...
   </p>
@@ -657,14 +622,14 @@ const projectAttentionList = databaseProjects
 
     <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#29445F]">
       <div
-        className="h-full rounded-full bg-[#60A5FA]"
+        className="h-full rounded-full bg-[#60A5FA] transition-all duration-300"
         style={{ width: `${progress}%` }}
       />
     </div>
   </>
-)}</span><span className="font-semibold text-[#D8EBFF]">{progress}%</span></div>
-        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#29445F]"><div className="h-full rounded-full bg-[#60A5FA]" style={{ width: `${progress}%` }} /></div>
-        <label className="mt-3 flex items-center justify-between gap-2 text-xs text-[#AFC7DC]">Move to stage
+)}
+<label className="mt-3 flex items-center justify-between gap-2 text-xs text-[#AFC7DC]">
+  Move to stage
           <select aria-label={`Workflow stage for ${project.name}`} disabled={movingProjectId !== null} value={portfolioStage(project)} onChange={(event) => void moveProjectStage(project.id, event.target.value as WorkflowStage)} className="max-w-[155px] rounded-lg border border-[#355979] bg-[#0A1C30] px-2 py-2 text-xs text-[#D8EBFF] disabled:opacity-50">
             {stageDefinitions.map((stage) => <option key={stage.key} value={stage.key}>{stage.label}</option>)}
           </select>
@@ -702,9 +667,20 @@ const projectAttentionList = databaseProjects
           {[
             { label: "Total projects", value: databaseProjects.length },
             { label: "Active projects", value: activePortfolioCount },
-            { label: "Needs attention", value: attentionCount + overduePortfolioCount },
+            {
+  label: "Needs attention",
+  value: postgresWorkspaceLoading
+    ? "..."
+    : postgresWorkspaceError
+      ? "Unavailable"
+      : needsAttentionCount,
+},
             { label: "Completed workflows", value: completedPortfolioCount },
-          ].map((metric) => <div key={metric.label} className="rounded-2xl border border-[#294B6C] bg-[#10263E] p-5 shadow-[inset_0_3px_0_rgba(96,165,250,0.45)]"><p className="text-sm text-[#A9C3D9]">{metric.label}</p><p className="mt-3 text-3xl font-semibold text-white">{databaseProjectsLoading ? "…" : metric.value}</p></div>)}
+          ].map((metric) => <div key={metric.label} className="rounded-2xl border border-[#294B6C] bg-[#10263E] p-5 shadow-[inset_0_3px_0_rgba(96,165,250,0.45)]"><p className="text-sm text-[#A9C3D9]">{metric.label}</p><p className="mt-3 text-3xl font-semibold text-white">{databaseProjectsLoading
+  ? "..."
+  : databaseProjectsError
+    ? "Unavailable"
+    : metric.value}</p></div>)}
         </section>
       {/* OPOSSUM Project Health Dashboard */}
 <section
@@ -1031,7 +1007,13 @@ const projectAttentionList = databaseProjects
               })}
             </div>
           ) : (
-            <div className="mt-6 overflow-x-auto rounded-xl border border-[#284663]"><table className="w-full min-w-[720px] text-left text-sm"><thead className="bg-[#142E49] text-xs uppercase tracking-wider text-[#A7C7E2]"><tr><th className="p-4">Project</th><th className="p-4">Stage</th><th className="p-4">Status</th><th className="p-4">Priority</th><th className="p-4">Progress</th><th className="p-4">Workspace</th></tr></thead><tbody>{portfolioProjects.map((project) => { const tasks = projectTaskMap.get(project.id) ?? []; const done = tasks.filter((task) => task.completed).length; return <tr key={project.id} className="border-t border-[#284663] text-[#E8F2FF]"><td className="p-4"><span className="block text-xs text-[#8ABAF1]">{project.reference_number}</span><span className="font-semibold">{project.name}</span></td><td className="p-4 capitalize">{portfolioStage(project)}</td><td className="p-4">{statusNames[project.status]}</td><td className="p-4 capitalize">{project.priority}</td><td className="p-4">{tasks.length ? Math.round(done / tasks.length * 100) : 0}%</td><td className="p-4"><Link href={`/projects/${project.id}`} className="font-semibold text-[#93C5FD] hover:underline">Open →</Link></td></tr>; })}</tbody></table>{portfolioProjects.length === 0 && <p className="p-6 text-sm text-[#A7C7E2]">No matching projects.</p>}</div>
+            <div className="mt-6 overflow-x-auto rounded-xl border border-[#284663]"><table className="w-full min-w-[720px] text-left text-sm"><thead className="bg-[#142E49] text-xs uppercase tracking-wider text-[#A7C7E2]"><tr><th className="p-4">Project</th><th className="p-4">Stage</th><th className="p-4">Status</th><th className="p-4">Priority</th><th className="p-4">Progress</th><th className="p-4">Workspace</th></tr></thead><tbody>{portfolioProjects.map((project) => { const tasks = projectTaskMap.get(project.id) ?? []; const done = tasks.filter((task) => task.completed).length; return <tr key={project.id} className="border-t border-[#284663] text-[#E8F2FF]"><td className="p-4"><span className="block text-xs text-[#8ABAF1]">{project.reference_number}</span><span className="font-semibold">{project.name}</span></td><td className="p-4 capitalize">{portfolioStage(project)}</td><td className="p-4">{statusNames[project.status]}</td><td className="p-4 capitalize">{project.priority}</td><td className="p-4">{postgresWorkspaceLoading
+  ? "Loading..."
+  : postgresWorkspaceError
+    ? "Unavailable"
+    : `${tasks.length
+        ? Math.round(done / tasks.length * 100)
+        : 0}%`}</td><td className="p-4"><Link href={`/projects/${project.id}`} className="font-semibold text-[#93C5FD] hover:underline">Open →</Link></td></tr>; })}</tbody></table>{portfolioProjects.length === 0 && <p className="p-6 text-sm text-[#A7C7E2]">No matching projects.</p>}</div>
           )}
         </section>
       </div>

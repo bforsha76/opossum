@@ -292,9 +292,17 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // 2. Validate the workspace and project IDs.
-    const workspaceId = request.nextUrl.searchParams.get("workspaceId");
-    const projectId = request.nextUrl.searchParams.get("projectId");
+    // 2. Validate the request parameters.
+    const workspaceId =
+      request.nextUrl.searchParams.get("workspaceId");
+
+    const projectId =
+      request.nextUrl.searchParams.get("projectId");
+
+    const scope =
+      request.nextUrl.searchParams.get("scope");
+
+    const workspaceWide = scope === "workspace";
 
     if (!workspaceId || !uuidPattern.test(workspaceId)) {
       return NextResponse.json(
@@ -303,7 +311,27 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    if (!projectId || !uuidPattern.test(projectId)) {
+    if (scope !== null && scope !== "workspace") {
+      return NextResponse.json(
+        { error: "Invalid task retrieval scope." },
+        { status: 400 }
+      );
+    }
+
+    if (workspaceWide && projectId !== null) {
+      return NextResponse.json(
+        {
+          error:
+            "Do not provide a project ID with workspace scope.",
+        },
+        { status: 400 }
+      );
+    }
+
+    if (
+      !workspaceWide &&
+      (!projectId || !uuidPattern.test(projectId))
+    ) {
       return NextResponse.json(
         { error: "A valid project ID is required." },
         { status: 400 }
@@ -323,29 +351,31 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // 4. Confirm that the project exists and is active.
-    const projectResult = await db.query(
-      `
-      SELECT p.record_id
-      FROM projects p
-      INNER JOIN opossum_records r
-        ON r.workspace_id = p.workspace_id
-       AND r.id = p.record_id
-      WHERE p.workspace_id = $1
-        AND p.record_id = $2
-        AND r.lifecycle_status = 'active'
-      `,
-      [workspaceId, projectId]
-    );
-
-    if (projectResult.rowCount === 0) {
-      return NextResponse.json(
-        { error: "Active project not found." },
-        { status: 404 }
+    // 4. Verify the parent project for project-specific requests.
+    if (!workspaceWide) {
+      const projectResult = await db.query(
+        `
+        SELECT p.record_id
+        FROM projects p
+        INNER JOIN opossum_records r
+          ON r.workspace_id = p.workspace_id
+         AND r.id = p.record_id
+        WHERE p.workspace_id = $1
+          AND p.record_id = $2
+          AND r.lifecycle_status = 'active'
+        `,
+        [workspaceId, projectId]
       );
+
+      if (projectResult.rowCount === 0) {
+        return NextResponse.json(
+          { error: "Active project not found." },
+          { status: 404 }
+        );
+      }
     }
 
-    // 5. Retrieve active tasks for the selected project.
+    // 5. Retrieve active tasks belonging to active projects.
     const result = await db.query(
       `
       SELECT
@@ -363,30 +393,50 @@ export async function GET(request: NextRequest) {
         t.created_at,
         t.updated_at,
         r.lifecycle_status
+
       FROM tasks t
+
       INNER JOIN opossum_records r
         ON r.workspace_id = t.workspace_id
        AND r.id = t.record_id
+
+      INNER JOIN projects p
+        ON p.workspace_id = t.workspace_id
+       AND p.record_id = t.project_record_id
+
+      INNER JOIN opossum_records pr
+        ON pr.workspace_id = p.workspace_id
+       AND pr.id = p.record_id
+
       WHERE t.workspace_id = $1
-        AND t.project_record_id = $2
+        AND ($2::uuid IS NULL OR t.project_record_id = $2::uuid)
         AND r.lifecycle_status = 'active'
-ORDER BY
-  t.sort_order ASC,
-  t.created_at ASC,
-  t.record_id ASC      `,
-      [workspaceId, projectId]
+        AND pr.lifecycle_status = 'active'
+
+      ORDER BY
+        t.project_record_id ASC,
+        t.sort_order ASC,
+        t.created_at ASC,
+        t.record_id ASC
+      `,
+      [
+        workspaceId,
+        workspaceWide ? null : projectId,
+      ]
     );
 
     return NextResponse.json({
       workspaceId,
-      projectId,
+      projectId: workspaceWide ? null : projectId,
       count: result.rowCount,
       tasks: result.rows,
     });
   } catch (error) {
     console.error(
       "Opossum Tasks API error:",
-      error instanceof Error ? error.message : "Unknown error"
+      error instanceof Error
+        ? error.message
+        : "Unknown error"
     );
 
     return NextResponse.json(
