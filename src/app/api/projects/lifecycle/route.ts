@@ -2,15 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getSessionCookie } from "@/lib/auth/sessionCookies";
 import { validateSession } from "@/lib/auth/sessionService";
-import {
-  getWorkspaceAccess,
-  hasWorkspaceRole,
-} from "@/lib/authorization/workspaceAccess";
+import { getWorkspaceAccess } from "@/lib/authorization/workspaceAccess";
 import { archiveRecord, restoreRecord } from "@/lib/database/records";
+import { permanentlyDeleteProject } from "@/lib/database/projectLifecycle";
 
 // OPOSSUM CORE - Project lifecycle API.
 // Business status and workflow stage are independent of record lifecycle.
-// Permanent deletion is deliberately not exposed by this route.
+// Permanent deletion uses DELETE and the owner-only transactional service.
 export const runtime = "nodejs";
 
 const UUID_PATTERN =
@@ -18,7 +16,7 @@ const UUID_PATTERN =
 
 type LifecycleAction = "archive" | "restore";
 type AuthorizationResult =
-  | { ok: true; userId: string }
+  | { ok: true; userId: string; canPermanentlyDelete: boolean }
   | { ok: false; response: NextResponse };
 
 function json(body: object, status = 200): NextResponse {
@@ -46,7 +44,7 @@ async function authorize(workspaceId: string): Promise<AuthorizationResult> {
     return { ok: false, response: json({ error: "Workspace access denied." }, 403) };
   }
 
-  const permitted = await hasWorkspaceRole(userId, workspaceId, ["owner", "admin"]);
+  const permitted = access.role === "owner" || access.role === "admin";
   if (!permitted) {
     return {
       ok: false,
@@ -54,7 +52,7 @@ async function authorize(workspaceId: string): Promise<AuthorizationResult> {
     };
   }
 
-  return { ok: true, userId };
+  return { ok: true, userId, canPermanentlyDelete: access.role === "owner" };
 }
 
 // Cookie-authenticated writes must originate from the configured application.
@@ -133,7 +131,12 @@ export async function GET(request: NextRequest) {
       [workspaceId]
     );
 
-    return json({ workspaceId, count: result.rows.length, projects: result.rows });
+    return json({
+      workspaceId,
+      count: result.rows.length,
+      projects: result.rows,
+      permissions: { canPermanentlyDelete: authorization.canPermanentlyDelete },
+    });
   } catch (error) {
     console.error("Project lifecycle list error:", error instanceof Error ? error.message : "Unknown error");
     return json({ error: "Unable to retrieve archived projects." }, 500);
@@ -232,5 +235,101 @@ export async function PATCH(request: NextRequest) {
   } catch (error) {
     console.error("Project lifecycle update error:", error instanceof Error ? error.message : "Unknown error");
     return json({ error: "Unable to change project lifecycle." }, 500);
+  }
+}
+
+/** DELETE /api/projects/lifecycle
+ * Body: { workspaceId, projectId, confirmationReference }
+ * Actor and session identity are derived exclusively from the session cookie.
+ */
+export async function DELETE(request: NextRequest) {
+  try {
+    const originError = validateMutationOrigin(request);
+    if (originError) return originError;
+
+    const token = await getSessionCookie();
+    const session = token ? await validateSession(token) : null;
+    if (!session) {
+      return json({ error: "Authentication required." }, 401);
+    }
+
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return json({ error: "Invalid JSON request." }, 400);
+    }
+
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return json({ error: "Invalid deletion request." }, 400);
+    }
+
+    const input = body as Record<string, unknown>;
+    const { workspaceId, projectId, confirmationReference } = input;
+    if (!isUuid(workspaceId) || !isUuid(projectId)) {
+      return json({ error: "Valid workspace and project IDs are required." }, 400);
+    }
+    if (
+      typeof confirmationReference !== "string" ||
+      confirmationReference.length === 0 ||
+      confirmationReference.length > 256 ||
+      confirmationReference.includes("\u0000")
+    ) {
+      return json({ error: "Enter the exact project reference number." }, 400);
+    }
+    if (Object.keys(input).some((key) =>
+      !["workspaceId", "projectId", "confirmationReference"].includes(key)
+    )) {
+      return json({ error: "Unexpected deletion request fields." }, 400);
+    }
+
+    // Migration 014 checks owner membership and active user/workspace under
+    // row locks. The service also locks and rechecks the authenticated session.
+    // Do not use the owner/admin archive authorization helper for deletion.
+    const result = await permanentlyDeleteProject({
+      workspaceId,
+      projectId,
+      actorUserId: session.userId,
+      sessionId: session.id,
+      confirmationReference,
+    });
+
+    switch (result.status) {
+      case "deleted":
+        return json({
+          message: "Project permanently deleted.",
+          projectId: result.projectId,
+          referenceNumber: result.referenceNumber,
+        });
+      case "unauthenticated":
+        return json({ error: "Authentication required." }, 401);
+      case "forbidden":
+        return json({ error: "Only active workspace owners may permanently delete projects." }, 403);
+      case "not_found":
+        return json({ error: "Project not found in this workspace." }, 404);
+      case "not_archived":
+        return json({ error: "Project must be archived before permanent deletion.", code: result.status }, 409);
+      case "confirmation_mismatch":
+        return json({ error: "Project reference does not match exactly.", code: result.status }, 400);
+      case "dependencies_exist":
+        return json({
+          error: "Protected dependencies prevent permanent deletion.",
+          code: result.status,
+          blockers: result.blockers,
+        }, 409);
+    }
+  } catch (error) {
+    const code = error && typeof error === "object" && "code" in error
+      ? error.code
+      : undefined;
+    if (code === "40P01" || code === "40001" || code === "55P03") {
+      return json({ error: "A concurrent operation prevented deletion. Refresh before retrying." }, 409);
+    }
+    if (code === "23503") {
+      return json({ error: "A protected dependency prevents permanent deletion. Refresh and review dependencies." }, 409);
+    }
+    // Avoid logging request data, session tokens or SQL parameter values.
+    console.error("Project permanent deletion error:", typeof code === "string" ? code : "unexpected error");
+    return json({ error: "Unable to complete permanent deletion. Refresh to verify project state." }, 500);
   }
 }

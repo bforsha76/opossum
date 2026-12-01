@@ -84,7 +84,7 @@ const DEVELOPMENT_WORKSPACE_ID =
   };
 }
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   migrateLegacyKnowledgeProjectRelationships,
@@ -209,6 +209,123 @@ function summarizeProjectValues(projects: DatabaseProject[]) {
 // OPOSSUM CORE - Archived projects are loaded separately from the active portfolio.
 type ArchivedProject = DatabaseProject & { archived_at: string | null };
 
+// The server is the authority for deletion; the dialog is a confirmation aid.
+function PermanentDeleteDialog({
+  project,
+  confirmation,
+  onConfirmationChange,
+  error,
+  blockers,
+  busy,
+  canDelete,
+  onCancel,
+  onConfirm,
+}: {
+  project: ArchivedProject;
+  confirmation: string;
+  onConfirmationChange: (value: string) => void;
+  error: string | null;
+  blockers: string[];
+  busy: boolean;
+  canDelete: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    dialog.showModal();
+    return () => {
+      if (dialog.open) dialog.close();
+    };
+  }, []);
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="permanent-delete-title"
+      aria-describedby="permanent-delete-warning"
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!busy) onCancel();
+      }}
+      className="fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-xl overflow-y-auto rounded-2xl border border-red-500/50 bg-[#10263E] p-6 text-[#E8F2FF] shadow-2xl backdrop:bg-black/75 sm:p-8"
+    >
+      <p className="text-xs font-semibold uppercase tracking-widest text-red-300">Irreversible action</p>
+      <h2 id="permanent-delete-title" className="mt-2 text-2xl font-bold text-white">
+        Permanently Delete Project
+      </h2>
+      <p id="permanent-delete-warning" className="mt-3 text-sm leading-6 text-[#DCEBFA]">
+        This project will be permanently removed from OPOSSUM and cannot be restored through the application.
+        Historical audit information, including the stored project value and membership details, will remain.
+        Protected dependencies prevent deletion; they are not automatically removed.
+      </p>
+
+      <div className="mt-5 space-y-2 rounded-xl border border-[#355979] bg-[#071525] p-4 text-sm">
+        <p className="break-words font-semibold text-white">{project.name}</p>
+        <p className="text-[#A9C3D9]">Reference: <span className="font-mono font-semibold text-white">{project.reference_number}</span></p>
+        <p className="text-[#A9C3D9]">Stored value: <span className="font-semibold text-white">{displayProjectValue(project.project_value)}</span></p>
+      </div>
+
+      <label htmlFor="permanent-delete-reference" className="mt-5 block text-sm font-semibold text-[#DCEBFA]">
+        Type {project.reference_number} exactly to confirm
+      </label>
+      <input
+        id="permanent-delete-reference"
+        type="text"
+        value={confirmation}
+        onChange={(event) => onConfirmationChange(event.target.value)}
+        autoComplete="off"
+        autoCapitalize="off"
+        spellCheck={false}
+        maxLength={256}
+        disabled={busy || !canDelete || error !== null}
+        className="mt-2 w-full rounded-xl border border-[#355979] bg-[#071525] px-4 py-3 font-mono text-white outline-none focus:border-red-400 disabled:opacity-50"
+      />
+      <p className="mt-2 text-xs text-[#A9C3D9]">Confirmation is case-sensitive. Do not include extra spaces.</p>
+
+      {error && (
+        <div role="alert" className="mt-4 rounded-xl border border-red-500/40 bg-red-950/30 p-4 text-sm text-red-200">
+          <p>{error}</p>
+          {blockers.length > 0 && (
+            <>
+              <p className="mt-2 font-semibold">Protected dependencies:</p>
+              <ul className="mt-1 list-disc space-y-1 pl-5">
+                {blockers.map((blocker) => (
+                  <li key={blocker} className="break-words">{blocker.replaceAll("_", " ")}</li>
+                ))}
+              </ul>
+              <p className="mt-2">Keep the project archived, or restore it to review its dependencies.</p>
+            </>
+          )}
+        </div>
+      )}
+
+      <div className="mt-6 flex flex-wrap justify-end gap-3 border-t border-[#294563] pt-5">
+        <button
+          type="button"
+          autoFocus
+          onClick={onCancel}
+          disabled={busy}
+          className="rounded-xl border border-[#355979] bg-[#142D48] px-5 py-3 text-sm font-semibold text-[#DCEBFA] hover:bg-[#1B3856] disabled:opacity-50"
+        >
+          {error ? "Close" : "Cancel"}
+        </button>
+        <button
+          type="button"
+          onClick={onConfirm}
+          disabled={busy || !canDelete || error !== null || confirmation !== project.reference_number}
+          className="rounded-xl border border-red-500/60 bg-red-700 px-5 py-3 text-sm font-bold text-white hover:bg-red-600 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {busy ? "Deleting..." : "Permanently Delete"}
+        </button>
+      </div>
+    </dialog>
+  );
+}
+
 function ArchivedProjectsView({ onBack }: { onBack: () => void }) {
   const [projects, setProjects] = useState<ArchivedProject[]>([]);
   const [loading, setLoading] = useState(true);
@@ -216,6 +333,16 @@ function ArchivedProjectsView({ onBack }: { onBack: () => void }) {
   const [restoreError, setRestoreError] = useState<string | null>(null);
   const [restoringId, setRestoringId] = useState<string | null>(null);
   const [reloadVersion, setReloadVersion] = useState(0);
+  const [canPermanentlyDelete, setCanPermanentlyDelete] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<ArchivedProject | null>(null);
+  const [confirmation, setConfirmation] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleteBlockers, setDeleteBlockers] = useState<string[]>([]);
+  const [deleteNotice, setDeleteNotice] = useState<string | null>(null);
+  // A ref closes the gap before React renders disabled controls.
+  const mutationInProgress = useRef(false);
+  const busy = restoringId !== null || deleting;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -225,14 +352,29 @@ function ArchivedProjectsView({ onBack }: { onBack: () => void }) {
           `/api/projects/lifecycle?workspaceId=${DEVELOPMENT_WORKSPACE_ID}`,
           { credentials: "same-origin", cache: "no-store", signal: controller.signal }
         );
-        const data: { projects?: ArchivedProject[]; error?: string } = await response.json();
+        const data: {
+          projects?: ArchivedProject[];
+          error?: string;
+          workspaceId?: string;
+          permissions?: { canPermanentlyDelete?: boolean };
+        } = await response.json();
         if (!response.ok) throw new Error(data.error || `Unable to load archived projects (HTTP ${response.status}).`);
         if (!Array.isArray(data.projects) || data.projects.some((project) => project.lifecycle_status !== "archived")) {
           throw new Error("Invalid archived projects response.");
         }
-        if (!controller.signal.aborted) setProjects(data.projects);
+        if (!controller.signal.aborted) {
+          setProjects(data.projects);
+          // Missing or invalid permission data must never expose deletion controls.
+          setCanPermanentlyDelete(
+            data.workspaceId === DEVELOPMENT_WORKSPACE_ID &&
+            data.permissions?.canPermanentlyDelete === true
+          );
+        }
       } catch (error) {
-        if (!controller.signal.aborted) setLoadError(error instanceof Error ? error.message : "Unable to load archived projects.");
+        if (!controller.signal.aborted) {
+          setCanPermanentlyDelete(false);
+          setLoadError(error instanceof Error ? error.message : "Unable to load archived projects.");
+        }
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
@@ -241,7 +383,8 @@ function ArchivedProjectsView({ onBack }: { onBack: () => void }) {
     return () => controller.abort();
   }, [reloadVersion]);
 
-  function retryLoad() {
+  function reloadArchivedProjects() {
+    setCanPermanentlyDelete(false);
     setProjects([]);
     setLoadError(null);
     setRestoreError(null);
@@ -249,12 +392,98 @@ function ArchivedProjectsView({ onBack }: { onBack: () => void }) {
     setReloadVersion((current) => current + 1);
   }
 
+  function retryLoad() {
+    if (mutationInProgress.current || deleteTarget) return;
+    setDeleteNotice(null);
+    reloadArchivedProjects();
+  }
+
+  function openDeleteDialog(project: ArchivedProject) {
+    if (!canPermanentlyDelete || mutationInProgress.current || loading || loadError || deleteTarget) return;
+    setDeleteTarget(project);
+    setConfirmation("");
+    setDeleteError(null);
+    setDeleteBlockers([]);
+    setDeleteNotice(null);
+    setRestoreError(null);
+  }
+
+  function closeDeleteDialog() {
+    if (mutationInProgress.current) return;
+    setDeleteTarget(null);
+    setConfirmation("");
+    setDeleteError(null);
+    setDeleteBlockers([]);
+  }
+
+  async function deleteProject() {
+    const project = deleteTarget;
+    if (
+      !project || !canPermanentlyDelete || mutationInProgress.current ||
+      loading || loadError || deleteError || confirmation !== project.reference_number
+    ) return;
+
+    mutationInProgress.current = true;
+    setDeleting(true);
+    try {
+      const response = await fetch("/api/projects/lifecycle", {
+        method: "DELETE",
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          workspaceId: DEVELOPMENT_WORKSPACE_ID,
+          projectId: project.id,
+          confirmationReference: confirmation,
+        }),
+      });
+      const data: {
+        error?: string;
+        code?: string;
+        blockers?: unknown;
+        projectId?: string;
+        referenceNumber?: string;
+      } = await response.json();
+
+      if (!response.ok) {
+        if (response.status === 409 && data.code === "dependencies_exist") {
+          setDeleteBlockers(Array.isArray(data.blockers)
+            ? [...new Set(data.blockers.filter((value): value is string => typeof value === "string"))]
+            : []);
+          setDeleteError(data.error || "Protected dependencies prevent permanent deletion.");
+        } else {
+          // A stale permission, target, or uncertain result requires a fresh list.
+          setCanPermanentlyDelete(false);
+          setDeleteError(`${data.error || `Unable to delete project (HTTP ${response.status}).`} Close this dialog and refresh the archived list before retrying.`);
+        }
+        return;
+      }
+
+      if (data.projectId !== project.id || data.referenceNumber !== project.reference_number) {
+        throw new Error("The deletion result could not be confirmed.");
+      }
+
+      setDeleteTarget(null);
+      setConfirmation("");
+      setDeleteNotice(`${project.reference_number} was permanently deleted. Historical audit information was retained.`);
+      reloadArchivedProjects();
+    } catch (error) {
+      setCanPermanentlyDelete(false);
+      setDeleteError(`${error instanceof Error ? error.message : "Unable to confirm permanent deletion."} Close this dialog and refresh the archived list to verify the project state before retrying.`);
+    } finally {
+      mutationInProgress.current = false;
+      setDeleting(false);
+    }
+  }
+
   async function restoreProject(project: ArchivedProject) {
-    if (restoringId || loading || loadError) return;
+    if (mutationInProgress.current || loading || loadError || deleteTarget) return;
     if (!window.confirm(`Restore ${project.reference_number} - ${project.name}?\n\nThe project will return to the active portfolio with its saved information and eligible financial value.`)) return;
 
+    mutationInProgress.current = true;
     setRestoringId(project.id);
     setRestoreError(null);
+    setDeleteNotice(null);
     try {
       const response = await fetch("/api/projects/lifecycle", {
         method: "PATCH",
@@ -271,6 +500,7 @@ function ArchivedProjectsView({ onBack }: { onBack: () => void }) {
       window.location.replace("/projects");
     } catch (error) {
       setRestoreError(error instanceof Error ? error.message : "Unable to restore project.");
+      mutationInProgress.current = false;
       setRestoringId(null);
     }
   }
@@ -280,19 +510,20 @@ function ArchivedProjectsView({ onBack }: { onBack: () => void }) {
       <div className="mx-auto max-w-[1600px]">
         <header className="flex flex-wrap items-start justify-between gap-5 border-b border-[#244A6A] pb-7">
           <div>
-            <button type="button" onClick={onBack} disabled={restoringId !== null} className="text-sm font-medium text-[#9FC9EC] hover:text-white disabled:opacity-50">Back to Projects</button>
+            <button type="button" onClick={onBack} disabled={busy || deleteTarget !== null} className="text-sm font-medium text-[#9FC9EC] hover:text-white disabled:opacity-50">Back to Projects</button>
             <p className="mt-6 text-xs font-semibold uppercase tracking-[0.23em] text-[#60A5FA]">OPOSSUM CORE / MODULE 01</p>
             <h1 className="mt-2 text-4xl font-semibold tracking-tight">Archived Projects</h1>
             <p className="mt-3 max-w-3xl text-sm leading-6 text-[#A5BFD6]">Archived projects are retained but excluded from active workflows and portfolio financial totals. Restoring a project reinstates its original information and workflow stage.</p>
           </div>
-          <button type="button" onClick={retryLoad} disabled={loading || restoringId !== null} className="rounded-xl border border-[#355979] bg-[#142D48] px-5 py-3 text-sm font-semibold text-[#93C5FD] hover:bg-[#1B3856] disabled:opacity-50">Refresh Archived List</button>
+          <button type="button" onClick={retryLoad} disabled={loading || busy || deleteTarget !== null} className="rounded-xl border border-[#355979] bg-[#142D48] px-5 py-3 text-sm font-semibold text-[#93C5FD] hover:bg-[#1B3856] disabled:opacity-50">Refresh Archived List</button>
         </header>
         <section aria-label="Archived project records" className="mt-7 rounded-2xl border border-[#294B6C] bg-[#0C2036] p-5 sm:p-6">
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-xl font-semibold text-white">Retained Project Records</h2>
             {!loading && !loadError && <span className="rounded-full border border-[#365B80] bg-[#142D48] px-4 py-2 text-sm font-semibold text-[#93C5FD]">{projects.length} archived</span>}
           </div>
-          <p className="mb-4 text-xs text-[#A9C3D9]">Only workspace owners and administrators can view and restore archived projects. Permanent deletion is disabled.</p>
+          <p className="mb-4 text-xs text-[#A9C3D9]">Only workspace owners and administrators can view and restore archived projects. Only active workspace owners can permanently delete eligible archived projects.</p>
+          {deleteNotice && <p role="status" className="mb-4 rounded-xl border border-emerald-500/40 bg-emerald-950/30 p-4 text-sm text-emerald-200">{deleteNotice}</p>}
           {restoreError && <p role="alert" className="mb-4 rounded-xl border border-red-500/40 bg-red-950/30 p-4 text-sm text-red-300">{restoreError}</p>}
           {loading ? (
             <p role="status" className="py-6 text-sm text-[#A9C3D9]">Loading archived projects...</p>
@@ -309,7 +540,7 @@ function ArchivedProjectsView({ onBack }: { onBack: () => void }) {
                   <th scope="col" className="p-4">Workflow Stage</th>
                   <th scope="col" className="p-4 text-right">Stored Value (USD)</th>
                   <th scope="col" className="p-4">Archived On</th>
-                  <th scope="col" className="p-4">Action</th>
+                  <th scope="col" className="p-4">Actions</th>
                 </tr></thead>
                 <tbody>{projects.map((project) => (
                   <tr key={project.id} className="border-t border-[#284663]">
@@ -318,7 +549,14 @@ function ArchivedProjectsView({ onBack }: { onBack: () => void }) {
                     <td className="p-4 capitalize">{project.workflow_stage}</td>
                     <td className="p-4 whitespace-nowrap text-right font-semibold tabular-nums text-[#A9C3D9]">{displayProjectValue(project.project_value)}</td>
                     <td className="p-4 whitespace-nowrap">{project.archived_at ? new Date(project.archived_at).toLocaleDateString("en-US") : "Not recorded"}</td>
-                    <td className="p-4"><button type="button" disabled={restoringId !== null} onClick={() => void restoreProject(project)} aria-label={`Restore ${project.name}`} className="whitespace-nowrap rounded-lg border border-emerald-500/40 bg-emerald-950/30 px-4 py-2 text-xs font-semibold text-[#6EE7B7] hover:bg-emerald-950/60 disabled:opacity-50">{restoringId === project.id ? "Restoring..." : "Restore Project"}</button></td>
+                    <td className="p-4">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <button type="button" disabled={busy || deleteTarget !== null} onClick={() => void restoreProject(project)} aria-label={`Restore ${project.name}`} className="whitespace-nowrap rounded-lg border border-emerald-500/40 bg-emerald-950/30 px-4 py-2 text-xs font-semibold text-[#6EE7B7] hover:bg-emerald-950/60 disabled:opacity-50">{restoringId === project.id ? "Restoring..." : "Restore Project"}</button>
+                        {canPermanentlyDelete && (
+                          <button type="button" disabled={busy || deleteTarget !== null} onClick={() => openDeleteDialog(project)} aria-label={`Permanently delete ${project.name}`} className="whitespace-nowrap rounded-lg border border-red-500/40 bg-red-950/30 px-4 py-2 text-xs font-semibold text-red-300 hover:bg-red-950/60 disabled:opacity-50">Permanently Delete</button>
+                        )}
+                      </div>
+                    </td>
                   </tr>
                 ))}</tbody>
               </table>
@@ -326,6 +564,19 @@ function ArchivedProjectsView({ onBack }: { onBack: () => void }) {
           )}
         </section>
       </div>
+      {deleteTarget && (
+        <PermanentDeleteDialog
+          project={deleteTarget}
+          confirmation={confirmation}
+          onConfirmationChange={setConfirmation}
+          error={deleteError}
+          blockers={deleteBlockers}
+          busy={deleting}
+          canDelete={canPermanentlyDelete}
+          onCancel={closeDeleteDialog}
+          onConfirm={() => void deleteProject()}
+        />
+      )}
     </main>
   );
 }
