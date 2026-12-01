@@ -64,8 +64,9 @@ if (!session) {
         p.workflow_stage,
         p.start_date,
         p.target_completion_date,
-        p.budget,
-        p.actual_cost,
+       p.project_value::text AS project_value,
+p.budget,
+p.actual_cost,
         p.owner_user_id,
         p.created_at,
         p.updated_at,
@@ -140,13 +141,23 @@ export async function POST(request: NextRequest) {
 
     const input = body as Record<string, unknown>;
 
-    const workspaceId = input.workspaceId;
-    const name = input.name;
-    const description = input.description;
+    const {
+      workspaceId,
+      name,
+      description,
+  status = "planning",
+priority = "normal",
+startDate = null,
+targetCompletionDate = null,
+projectValue = null,
+    } = input;
+
+    const uuidPattern =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
     if (
       typeof workspaceId !== "string" ||
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(workspaceId)
+      !uuidPattern.test(workspaceId)
     ) {
       return NextResponse.json(
         { error: "A valid workspace ID is required." },
@@ -160,7 +171,7 @@ export async function POST(request: NextRequest) {
       name.trim().length > 200
     ) {
       return NextResponse.json(
-        { error: "Project name must contain 1–200 characters." },
+        { error: "Project name must contain 1-200 characters." },
         { status: 400 }
       );
     }
@@ -176,7 +187,108 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 3. Verify workspace membership and permissions.
+    // 3. Validate project status and priority.
+    const allowedStatuses = [
+      "planning",
+      "active",
+      "on_hold",
+      "completed",
+      "cancelled",
+    ];
+
+    const allowedPriorities = [
+      "low",
+      "normal",
+      "high",
+      "urgent",
+    ];
+
+    if (
+      typeof status !== "string" ||
+      !allowedStatuses.includes(status)
+    ) {
+      return NextResponse.json(
+        { error: "Invalid project status." },
+        { status: 400 }
+      );
+    }
+
+    if (
+      typeof priority !== "string" ||
+      !allowedPriorities.includes(priority)
+    ) {
+      return NextResponse.json(
+        { error: "Invalid project priority." },
+        { status: 400 }
+      );
+    }
+
+    // 4. Validate project dates.
+    function isValidOptionalDate(
+      value: unknown
+    ): value is string | null {
+      if (value === null) return true;
+
+      if (
+        typeof value !== "string" ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(value) ||
+        value.startsWith("0000-")
+      ) {
+        return false;
+      }
+
+      const parsed = new Date(`${value}T00:00:00Z`);
+
+      return (
+        Number.isFinite(parsed.getTime()) &&
+        parsed.toISOString().slice(0, 10) === value
+      );
+    }
+
+    if (!isValidOptionalDate(startDate)) {
+      return NextResponse.json(
+        { error: "Invalid project start date." },
+        { status: 400 }
+      );
+    }
+
+    if (!isValidOptionalDate(targetCompletionDate)) {
+      return NextResponse.json(
+        { error: "Invalid target completion date." },
+        { status: 400 }
+      );
+    }
+
+    if (
+      startDate !== null &&
+      targetCompletionDate !== null &&
+      targetCompletionDate < startDate
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Target completion date cannot precede the start date.",
+        },
+        { status: 400 }
+      );
+    }
+// Validate the optional project financial value.
+if (
+  projectValue !== null &&
+  (
+    typeof projectValue !== "string" ||
+    !/^\d{1,12}(\.\d{1,2})?$/.test(projectValue)
+  )
+) {
+  return NextResponse.json(
+    {
+      error:
+        "Project value must be a non-negative dollar amount with no more than two decimal places.",
+    },
+    { status: 400 }
+  );
+}
+    // 5. Verify workspace membership and permissions.
     const access = await getWorkspaceAccess(
       session.user.id,
       workspaceId
@@ -202,9 +314,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 4. Create both records inside one transaction.
+    // 6. Create both records inside one transaction.
     const project = await withTransaction(async (client) => {
-      const centralRecord = await client.query<{ id: string }>(
+      const centralRecord = await client.query<{
+        id: string;
+        lifecycle_status: string;
+      }>(
         `
         INSERT INTO opossum_records (
           workspace_id,
@@ -213,7 +328,7 @@ export async function POST(request: NextRequest) {
           created_by
         )
         VALUES ($1, $2, $3, $4)
-        RETURNING id
+        RETURNING id, lifecycle_status
         `,
         [
           workspaceId,
@@ -223,7 +338,7 @@ export async function POST(request: NextRequest) {
         ]
       );
 
-      const recordId = centralRecord.rows[0].id;
+      const record = centralRecord.rows[0];
 
       const result = await client.query(
         `
@@ -233,33 +348,63 @@ export async function POST(request: NextRequest) {
           reference_number,
           name,
           description,
-          owner_user_id
-        )
-        VALUES ($1, $2, NULL, $3, $4, $5)
+          owner_user_id,
+          status,
+       priority,
+start_date,
+target_completion_date,
+project_value
+)
+        VALUES (
+          $1,
+          $2,
+          NULL,
+          $3,
+          $4,
+          $5,
+          $6,
+       $7,
+$8::date,
+$9::date,
+$10::numeric
+)
         RETURNING
-  record_id AS id,
-  reference_number,
-  name,
-  description,
-  status,
-  priority,
-  workflow_stage,
-  owner_user_id,
-  created_at,
-  updated_at
+          record_id AS id,
+          reference_number,
+          name,
+          description,
+          status,
+          priority,
+          workflow_stage,
+          start_date,
+         target_completion_date,
+project_value::text AS project_value,
+budget,
+actual_cost,
+          owner_user_id,
+          created_at,
+          updated_at
         `,
         [
-          recordId,
+          record.id,
           workspaceId,
           name.trim(),
           typeof description === "string"
-            ? description.trim()
+            ? description.trim() || null
             : null,
           session.user.id,
-        ]
+       status,
+priority,
+startDate,
+targetCompletionDate,
+projectValue,
+]
       );
 
-      return result.rows[0];
+      return {
+        ...result.rows[0],
+        lifecycle_status: record.lifecycle_status,
+      };
     });
 
     return NextResponse.json(
@@ -272,7 +417,9 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     console.error(
       "Opossum project creation error:",
-      error instanceof Error ? error.message : "Unknown error"
+      error instanceof Error
+        ? error.message
+        : "Unknown error"
     );
 
     return NextResponse.json(
@@ -361,6 +508,7 @@ const {
   status,
   priority,
   targetCompletionDate,
+  projectValue,
 } = input;
   if (
   targetCompletionDate !== undefined &&
@@ -462,7 +610,23 @@ if (typeof targetCompletionDate === "string") {
         { status: 400 }
       );
     }
-
+// Validate the optional project financial value.
+if (
+  projectValue !== undefined &&
+  projectValue !== null &&
+  (
+    typeof projectValue !== "string" ||
+    !/^\d{1,12}(\.\d{1,2})?$/.test(projectValue)
+  )
+) {
+  return NextResponse.json(
+    {
+      error:
+        "Project value must be a non-negative dollar amount with no more than two decimal places.",
+    },
+    { status: 400 }
+  );
+}
     // 4. Verify workspace access and editing permissions.
     const access = await getWorkspaceAccess(
       session.user.id,
@@ -503,7 +667,12 @@ if (typeof targetCompletionDate === "string") {
       WHEN $7::boolean THEN $8::date
       ELSE p.target_completion_date
     END,
-  updated_at = NOW()
+project_value =
+    CASE
+      WHEN $9::boolean THEN $10::numeric
+      ELSE p.project_value
+    END,
+updated_at = NOW()
       FROM opossum_records AS r
       WHERE p.workspace_id = $1
         AND p.record_id = $2
@@ -521,8 +690,9 @@ if (typeof targetCompletionDate === "string") {
         p.owner_user_id,
         p.created_at,
         p.updated_at,
-        p.target_completion_date,
-        r.lifecycle_status
+       p.target_completion_date,
+p.project_value::text AS project_value,
+r.lifecycle_status
       `,
    [
   workspaceId,
@@ -533,8 +703,10 @@ if (typeof targetCompletionDate === "string") {
     : null,
   status,
   priority,
-  Object.prototype.hasOwnProperty.call(input, "targetCompletionDate"),
-  targetCompletionDate ?? null,
+Object.prototype.hasOwnProperty.call(input, "targetCompletionDate"),
+targetCompletionDate ?? null,
+Object.prototype.hasOwnProperty.call(input, "projectValue"),
+projectValue ?? null,
 ]
     );
 

@@ -235,6 +235,7 @@ type DatabaseProject = {
   priority: string;
   workflow_stage?: string | null;
   start_date?: string | null;
+  project_value: string | null;
   budget?: string | number | null;
   actual_cost?: string | number | null;
   lifecycle_status: string;
@@ -242,6 +243,20 @@ type DatabaseProject = {
   updated_at: string;
   target_completion_date?: string | null;
 };
+// Monetary values are kept as decimal strings, without floating-point conversion.
+function isProjectValue(value: unknown): value is string | null {
+  return value === null ||
+    (typeof value === "string" && /^\d{1,12}(\.\d{1,2})?$/.test(value));
+}
+
+function formatProjectValue(value: string | null | undefined): string {
+  if (value === null) return "Not assigned";
+  if (!isProjectValue(value)) return "Unavailable";
+
+  const [dollars, fraction = ""] = value.split(".");
+  return `$${dollars.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}.${fraction.padEnd(2, "0")}`;
+}
+
 type DatabaseTask = {
   id: string;
   title: string;
@@ -287,6 +302,7 @@ const [editProjectPriority, setEditProjectPriority] =
   useState("normal");
   const [editProjectTargetDate, setEditProjectTargetDate] =
   useState("");
+  const [editProjectValue, setEditProjectValue] = useState("");
 
 const [savingProjectSettings, setSavingProjectSettings] =
   useState(false);
@@ -389,6 +405,7 @@ const [projectSettingsSuccess, setProjectSettingsSuccess] =
   setEditProjectDescription(selected.description ?? "");
   setEditProjectStatus(selected.status);
   setEditProjectPriority(selected.priority);
+  setEditProjectValue(isProjectValue(selected.project_value) ? selected.project_value ?? "" : "");
  setEditProjectTargetDate(
   selected.target_completion_date?.slice(0, 10) ?? ""
 );
@@ -415,14 +432,25 @@ async function saveProjectSettings(
     return;
   }
 
+  setProjectSettingsError(null);
+  setProjectSettingsSuccess(null);
+
   if (!editProjectName.trim()) {
     setProjectSettingsError("Project name is required.");
     return;
   }
 
+  const canEditProjectValue = isProjectValue(project.project_value);
+  const nextProjectValue = editProjectValue.trim() || null;
+
+  if (canEditProjectValue && !isProjectValue(nextProjectValue)) {
+    setProjectSettingsError(
+      "Enter a non-negative project value with up to 12 whole-number digits and two decimal places."
+    );
+    return;
+  }
+
   setSavingProjectSettings(true);
-  setProjectSettingsError(null);
-  setProjectSettingsSuccess(null);
 
   try {
     const response = await fetch("/api/projects", {
@@ -439,6 +467,7 @@ async function saveProjectSettings(
         status: editProjectStatus,
         priority: editProjectPriority,
         targetCompletionDate: editProjectTargetDate || null,
+        ...(canEditProjectValue ? { projectValue: nextProjectValue } : {}),
       }),
     });
 
@@ -454,7 +483,22 @@ async function saveProjectSettings(
       throw new Error("The server did not return the updated project.");
     }
 
-    setProject(data.project as DatabaseProject);
+    const updatedProject = data.project as Partial<DatabaseProject>;
+    if (updatedProject.id !== project.id) {
+      throw new Error("The server returned an unexpected project.");
+    }
+
+    if (canEditProjectValue && !isProjectValue(updatedProject.project_value)) {
+      throw new Error("Settings were submitted, but the server did not confirm the project value. Reload the workspace before editing again.");
+    }
+
+    // Preserve fields that the PATCH response does not include.
+    setProject((current) =>
+      current && current.id === updatedProject.id ? { ...current, ...updatedProject } : current
+    );
+    if (isProjectValue(updatedProject.project_value)) {
+      setEditProjectValue(updatedProject.project_value ?? "");
+    }
     setProjectSettingsSuccess("Project settings saved successfully.");
   } catch (error) {
     setProjectSettingsError(
@@ -612,6 +656,7 @@ async function saveProjectSettings(
                   ["Priority", project.priority],
                   ["Record Status", project.lifecycle_status],
                   ["Task Progress", `${progress}%`],
+                  ["Project Value (USD)", formatProjectValue(project.project_value)],
                 ].map(([label, value]) => (
                   <div key={label} className="rounded-xl bg-[#1B3856] p-4">
                     <p className="text-xs text-[#A9BCD2]">{label}</p>
@@ -935,6 +980,36 @@ async function saveProjectSettings(
   </span>
 </label>
 
+      </div>
+
+      <div className="mt-6 space-y-2">
+        <label
+          htmlFor="edit-project-value"
+          className="block text-sm font-medium"
+        >
+          Project Value (USD)
+        </label>
+        <div className="relative">
+          <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-4 flex items-center text-[#94A3B8]">
+            $
+          </span>
+          <input
+            id="edit-project-value"
+            type="text"
+            inputMode="decimal"
+            value={editProjectValue}
+            onChange={(event) => setEditProjectValue(event.target.value)}
+            placeholder="0.00"
+            disabled={savingProjectSettings || !isProjectValue(project.project_value)}
+            aria-describedby="edit-project-value-help"
+            className="w-full rounded-xl border border-[#365B80] bg-[#071525] py-3 pl-9 pr-4 text-white outline-none focus:border-[#60A5FA] disabled:opacity-50"
+          />
+        </div>
+        <p id="edit-project-value-help" className="text-xs text-[#A9BCD2]">
+          {isProjectValue(project.project_value)
+            ? "Estimated or contracted project revenue. Leave blank to remove the assigned value, or enter 0.00 for a zero-dollar project."
+            : "Project value is unavailable. Reload the workspace before editing this field."}
+        </p>
       </div>
 
       {projectSettingsError && (

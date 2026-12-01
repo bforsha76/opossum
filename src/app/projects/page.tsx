@@ -143,7 +143,68 @@ type DatabaseProject = {
   created_at: string;
   updated_at: string;
  target_completion_date?: string | null;
+ project_value: string | null;
 };
+
+// OPOSSUM CORE - Exact USD project value arithmetic.
+function projectValueToCents(value: string | null | undefined): bigint | null {
+  if (typeof value !== "string" || !/^\d{1,12}(\.\d{1,2})?$/.test(value)) {
+    return null;
+  }
+
+  const [dollars, fraction = ""] = value.split(".");
+  return BigInt(dollars) * BigInt(100) + BigInt(fraction.padEnd(2, "0"));
+}
+
+function formatProjectCents(cents: bigint): string {
+  const dollars = cents / BigInt(100);
+  const fraction = (cents % BigInt(100)).toString().padStart(2, "0");
+  return `$${dollars.toLocaleString("en-US")}.${fraction}`;
+}
+
+function displayProjectValue(value: string | null | undefined): string {
+  if (value === null) return "Not assigned";
+  const cents = projectValueToCents(value);
+  return cents === null ? "Unavailable" : formatProjectCents(cents);
+}
+
+function summarizeProjectValues(projects: DatabaseProject[]) {
+  const summary = {
+    total: BigInt(0),
+    planning: BigInt(0),
+    active: BigInt(0),
+    on_hold: BigInt(0),
+    completed: BigInt(0),
+    unassigned: 0,
+    unavailable: 0,
+  };
+
+  for (const project of projects) {
+    if (project.lifecycle_status !== "active" || project.status === "cancelled") {
+      continue;
+    }
+
+    if (project.project_value === null) {
+      summary.unassigned++;
+      continue;
+    }
+
+    const cents = projectValueToCents(project.project_value);
+    if (cents === null) {
+      summary.unavailable++;
+      continue;
+    }
+
+    // A completed workflow counts as completed value without changing project status.
+    const financialStatus =
+      project.workflow_stage === "completed" ? "completed" : project.status;
+
+    summary.total += cents;
+    summary[financialStatus] += cents;
+  }
+
+  return summary;
+}
 
 export default function ProjectsPage() {
   const [portfolioView, setPortfolioView] = useState<"board" | "table">("board");
@@ -282,6 +343,7 @@ export default function ProjectsPage() {
 
 const [name, setName] = useState("");
 const [description, setDescription] = useState("");
+const [projectValue, setProjectValue] = useState("");
 
 const [showForm, setShowForm] = useState(false);
   const [quickTaskRequested, setQuickTaskRequested] = useState(false);
@@ -332,6 +394,15 @@ async function createProject(event: React.FormEvent<HTMLFormElement>) {
   event.preventDefault();
 
   if (!name.trim() || creatingProject) return;
+  if (
+  projectValue.trim() !== "" &&
+  !/^\d{1,12}(\.\d{1,2})?$/.test(projectValue.trim())
+) {
+  setCreateProjectError(
+    "Enter a valid project value with no more than two decimal places."
+  );
+  return;
+}
 
   setCreatingProject(true);
   setCreateProjectError(null);
@@ -349,6 +420,7 @@ async function createProject(event: React.FormEvent<HTMLFormElement>) {
         workspaceId,
         name: name.trim(),
         description: description.trim(),
+        projectValue: projectValue.trim() || null,
       }),
     });
 
@@ -370,6 +442,7 @@ async function createProject(event: React.FormEvent<HTMLFormElement>) {
 
     setName("");
     setDescription("");
+    setProjectValue("");
     setShowForm(false);
 
     // Do not add this project to the browser-storage array.
@@ -402,6 +475,18 @@ async function createProject(event: React.FormEvent<HTMLFormElement>) {
 
 
 
+
+  // Financial totals are based on all eligible workspace projects,
+  // not the currently filtered board or table.
+  const financialSummary = summarizeProjectValues(databaseProjects);
+  const financialMetrics = [
+    { label: "Total Project Value", value: formatProjectCents(financialSummary.total) },
+    { label: "Active Value", value: formatProjectCents(financialSummary.active) },
+    { label: "Completed Value", value: formatProjectCents(financialSummary.completed) },
+    { label: "Planning Value", value: formatProjectCents(financialSummary.planning) },
+    { label: "On Hold Value", value: formatProjectCents(financialSummary.on_hold) },
+    { label: "Unassigned Values", value: `${financialSummary.unassigned} ${financialSummary.unassigned === 1 ? "project" : "projects"}` },
+  ];
 
   const portfolioProjects = databaseProjects.filter((project) => {
     const search = portfolioSearch.trim().toLowerCase();
@@ -583,6 +668,12 @@ const projectAttentionList = databaseProjects
         </div>
         <h3 className="mt-3 break-words text-base font-semibold text-[#EDF5FF]">{project.name}</h3>
         <p className="mt-2 line-clamp-2 min-h-10 text-xs leading-5 text-[#9DB6CD]">{project.description || "No description provided."}</p>
+        <div className="mt-3 rounded-lg border border-[#365B80] bg-[#10263E] px-3 py-2">
+          <p className="text-[10px] font-semibold uppercase tracking-wider text-[#A9C3D9]">Project Value</p>
+          <p className="mt-1 break-words text-base font-semibold tabular-nums text-[#6EE7B7]">
+            {displayProjectValue(project.project_value)}
+          </p>
+        </div>
       {(() => {
   const deadline = getProjectDeadline(
     project.target_completion_date,
@@ -681,6 +772,45 @@ const projectAttentionList = databaseProjects
   : databaseProjectsError
     ? "Unavailable"
     : metric.value}</p></div>)}
+        </section>
+        {/* OPOSSUM CORE - Portfolio Financial Overview */}
+        <section
+          className="mt-7 rounded-2xl border border-[#294B6C] bg-[#0C2036] p-5 sm:p-6"
+          aria-label="Portfolio financial overview"
+        >
+          <div className="mb-5">
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#60A5FA]">
+              Portfolio Financials / USD
+            </p>
+            <h2 className="mt-2 text-xl font-semibold text-white">Portfolio Financial Overview</h2>
+            <p className="mt-2 text-sm text-[#A9C3D9]">
+              Completed Value includes projects with a completed status or completed workflow.
+              Other values are grouped by project status. Excludes cancelled and archived projects.
+              Values are not recognized or collected revenue.
+            </p>
+          </div>
+          {!databaseProjectsLoading && !databaseProjectsError && financialSummary.unavailable > 0 && (
+            <p role="alert" className="mb-4 rounded-lg border border-amber-500/30 bg-amber-950/20 p-3 text-sm text-amber-300">
+              Financial totals are unavailable because one or more project values could not be read.
+            </p>
+          )}
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {financialMetrics.map((metric) => (
+              <div
+                key={metric.label}
+                className={`min-w-0 rounded-xl border p-5 ${metric.label === "Total Project Value" ? "border-emerald-500/40 bg-emerald-950/20" : "border-[#294B6C] bg-[#10263E]"}`}
+              >
+                <p className="text-sm font-medium text-[#A9C3D9]">{metric.label}</p>
+                <p className={`mt-3 break-words text-2xl font-semibold tabular-nums ${metric.label === "Total Project Value" ? "text-[#6EE7B7]" : "text-white"}`}>
+                  {databaseProjectsLoading
+                    ? "Loading..."
+                    : databaseProjectsError || financialSummary.unavailable > 0
+                      ? "Unavailable"
+                      : metric.value}
+                </p>
+              </div>
+            ))}
+          </div>
         </section>
       {/* OPOSSUM Project Health Dashboard */}
 <section
@@ -1007,7 +1137,7 @@ const projectAttentionList = databaseProjects
               })}
             </div>
           ) : (
-            <div className="mt-6 overflow-x-auto rounded-xl border border-[#284663]"><table className="w-full min-w-[720px] text-left text-sm"><thead className="bg-[#142E49] text-xs uppercase tracking-wider text-[#A7C7E2]"><tr><th className="p-4">Project</th><th className="p-4">Stage</th><th className="p-4">Status</th><th className="p-4">Priority</th><th className="p-4">Progress</th><th className="p-4">Workspace</th></tr></thead><tbody>{portfolioProjects.map((project) => { const tasks = projectTaskMap.get(project.id) ?? []; const done = tasks.filter((task) => task.completed).length; return <tr key={project.id} className="border-t border-[#284663] text-[#E8F2FF]"><td className="p-4"><span className="block text-xs text-[#8ABAF1]">{project.reference_number}</span><span className="font-semibold">{project.name}</span></td><td className="p-4 capitalize">{portfolioStage(project)}</td><td className="p-4">{statusNames[project.status]}</td><td className="p-4 capitalize">{project.priority}</td><td className="p-4">{postgresWorkspaceLoading
+            <div className="mt-6 overflow-x-auto rounded-xl border border-[#284663]"><table className="w-full min-w-[900px] text-left text-sm"><thead className="bg-[#142E49] text-xs uppercase tracking-wider text-[#A7C7E2]"><tr><th className="p-4">Project</th><th className="p-4">Stage</th><th className="p-4">Status</th><th className="p-4">Priority</th><th className="p-4 text-right">Project Value (USD)</th><th className="p-4">Progress</th><th className="p-4">Workspace</th></tr></thead><tbody>{portfolioProjects.map((project) => { const tasks = projectTaskMap.get(project.id) ?? []; const done = tasks.filter((task) => task.completed).length; return <tr key={project.id} className="border-t border-[#284663] text-[#E8F2FF]"><td className="p-4"><span className="block text-xs text-[#8ABAF1]">{project.reference_number}</span><span className="font-semibold">{project.name}</span></td><td className="p-4 capitalize">{portfolioStage(project)}</td><td className="p-4">{statusNames[project.status]}</td><td className="p-4 capitalize">{project.priority}</td><td className="p-4 whitespace-nowrap text-right font-semibold tabular-nums text-[#6EE7B7]">{displayProjectValue(project.project_value)}</td><td className="p-4">{postgresWorkspaceLoading
   ? "Loading..."
   : postgresWorkspaceError
     ? "Unavailable"
@@ -1103,7 +1233,36 @@ const projectAttentionList = databaseProjects
                   className="mt-2 w-full rounded-xl border border-[#355979] bg-[#071525] px-4 py-3 text-white outline-none focus:border-[#60A5FA] disabled:opacity-60"
                 />
               </label>
+<div className="space-y-2">
+  <label
+    htmlFor="project-value"
+    className="block text-sm font-semibold text-[#DCEBFA]"
+  >
+    Project Value (USD)
+  </label>
 
+  <div className="relative">
+    <span className="pointer-events-none absolute inset-y-0 left-4 flex items-center text-[#94A3B8]">
+      $
+    </span>
+
+    <input
+      id="project-value"
+      type="text"
+      inputMode="decimal"
+      value={projectValue}
+      onChange={(event) => setProjectValue(event.target.value)}
+      placeholder="0.00"
+      maxLength={15}
+      disabled={creatingProject}
+      className="w-full rounded-xl border border-[#355979] bg-[#0F243A] py-3 pl-9 pr-4 text-[#DCEBFA] outline-none transition focus:border-[#38BDF8] disabled:opacity-50"
+    />
+  </div>
+
+  <p className="text-xs text-[#94A3B8]">
+    Optional. Enter the estimated or contracted project revenue.
+  </p>
+</div>
               {createProjectError && (
                 <div
                   role="alert"
