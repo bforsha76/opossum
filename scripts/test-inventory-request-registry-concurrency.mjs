@@ -47,6 +47,8 @@ const session = uuid();
 const fixtures = [];
 
 let verified = false;
+
+let migration020 = false;
 let originalRegistryCount = 0;
 let originalTransactionCount = 0;
 
@@ -236,8 +238,16 @@ async function requestRecordCount(
 
             (SELECT count(*)::int
              FROM public.inventory_stock_reversals
-             WHERE workspace_id=$1
-               AND request_id=$2)
+              WHERE workspace_id=$1
+                AND request_id=$2)
+
+            ${migration020 ? `
+                +
+                (SELECT count(*)::int
+                 FROM public.inventory_item_registrations
+                 WHERE workspace_id=$1
+                   AND request_id=$2)
+            ` : ''}
 
             AS total`,
 
@@ -368,6 +378,35 @@ async function snapshot(workspace) {
                 FROM public.inventory_stock_reversals r
                 WHERE r.workspace_id=$1
             ),
+
+            ${migration020 ? `
+            'registrations', (
+                SELECT jsonb_agg(
+                    to_jsonb(r)
+                    ORDER BY r.id
+                )
+                FROM public.inventory_item_registrations r
+                WHERE r.workspace_id=$1
+            ),
+
+            'items', (
+                SELECT jsonb_agg(
+                    to_jsonb(i)
+                    ORDER BY i.record_id
+                )
+                FROM public.inventory_items i
+                WHERE i.workspace_id=$1
+            ),
+
+            'reference_sequences', (
+                SELECT jsonb_agg(
+                    to_jsonb(s)
+                    ORDER BY s.workspace_id
+                )
+                FROM public.inventory_reference_sequences s
+                WHERE s.workspace_id=$1
+            ),
+            ` : ''}
 
             'audits', (
                 SELECT jsonb_agg(
@@ -604,45 +643,120 @@ async function createFixture(label) {
 
         ].entries()) {
 
-            await client.query(
+            if (migration020) {
 
-                `INSERT INTO public.opossum_records(
-                    id,
-                    workspace_id,
-                    module_key,
-                    record_type,
-                    created_by
-                 )
-                 VALUES(
-                    $1,$2,'inventory','item',$3
-                 )`,
+                const payload = {
 
-                [
+                    name: 'QA Inventory Item ' + index,
+
+                    sku: 'QA-019-' + index,
+
+                    categoryId: category,
+
+                    unitId: unit,
+
+                    unitCost: 2.50,
+
+                    registrationMode: 'deferred'
+
+                };
+
+                const response = await client.query(`
+
+                    SELECT public.register_inventory_item(
+                        $1,$2,$3,$4,$5::jsonb
+                    ) AS result
+
+                `, [
+
+                    fixture.workspace,
+                    owner,
+                    session,
+                    uuid(),
+                    JSON.stringify(payload)
+
+                ]);
+
+                const result = response.rows[0].result;
+
+                assert.ok(result.itemId);
+
+                assert.equal(result.replayed, false);
+
+                assert.equal(
+                    Number(result.openingQuantity),
+                    0
+                );
+
+                assert.equal(
+                    result.openingMovementId,
+                    null
+                );
+
+                assert.equal(
+
+                    result.referenceNumber,
+
+                    'INV-' +
+                    String(index + 1).padStart(6, '0')
+
+                );
+
+                if (index === 0) {
+
+                    fixture.itemA = result.itemId;
+
+                } else {
+
+                    fixture.itemB = result.itemId;
+
+                }
+
+            } else {
+
+                await client.query(`
+
+                    INSERT INTO public.opossum_records(
+                        id,
+                        workspace_id,
+                        module_key,
+                        record_type,
+                        created_by
+                    )
+
+                    VALUES(
+                        $1,$2,'inventory','item',$3
+                    )
+
+                `, [
+
                     item,
                     fixture.workspace,
                     owner
-                ]
 
-            );
+                ]);
 
-            await client.query(
+                await client.query(`
 
-                `INSERT INTO public.inventory_items(
-                    record_id,
-                    workspace_id,
-                    reference_number,
-                    name,
-                    sku,
-                    category_id,
-                    unit_id,
-                    unit_cost
-                 )
-                 VALUES(
-                    $1,$2,$3,$4,$5,$6,$7,2.50
-                 )`,
+                    INSERT INTO public.inventory_items(
+                        record_id,
+                        workspace_id,
+                        reference_number,
+                        name,
+                        sku,
+                        category_id,
+                        unit_id,
+                        unit_cost
+                    )
 
-                [
+                    VALUES(
+                        $1,$2,$3,$4,$5,$6,$7,2.50
+                    )
+
+                `, [
+
                     item,
+
                     fixture.workspace,
 
                     'INV-' +
@@ -655,9 +769,60 @@ async function createFixture(label) {
                     category,
 
                     unit
-                ]
 
-            );
+                ]);
+
+            }
+
+        }
+
+        if (migration020) {
+
+            const fixtureCounts = (
+
+                await client.query(`
+
+                    SELECT
+
+                        (
+                            SELECT count(*)::int
+                            FROM public.inventory_items
+                            WHERE workspace_id=$1
+                        ) AS items,
+
+                        (
+                            SELECT count(*)::int
+                            FROM public.inventory_item_registrations
+                            WHERE workspace_id=$1
+                        ) AS registrations,
+
+                        (
+                            SELECT count(*)::int
+                            FROM public.inventory_stock_movements
+                            WHERE workspace_id=$1
+                        ) AS movements,
+
+                        (
+                            SELECT count(*)::int
+                            FROM public.inventory_stock_balances
+                            WHERE workspace_id=$1
+                        ) AS balances
+
+                `, [fixture.workspace])
+
+            ).rows[0];
+
+            assert.deepEqual(fixtureCounts, {
+
+                items: 2,
+
+                registrations: 2,
+
+                movements: 0,
+
+                balances: 0
+
+            });
 
         }
 
@@ -1071,6 +1236,21 @@ async function globalReconciliation() {
 
                 FROM public.inventory_stock_reversals
 
+                ${migration020 ? `
+
+                    UNION ALL
+
+                    SELECT
+                        workspace_id,
+                        request_id,
+                        'item_registration'::text,
+                        id,
+                        created_at
+
+                    FROM public.inventory_item_registrations
+
+                ` : ''}
+
              )
 
              SELECT
@@ -1181,6 +1361,21 @@ try {
     ).rows[0];
 
     assert.equal(migrations.n, 1);
+
+    migration020 = (
+        await q(`
+            SELECT EXISTS(
+                SELECT 1
+                FROM public.schema_migrations
+                WHERE version = '020'
+            ) AS installed
+        `)
+    ).rows[0].installed;
+
+    console.log(
+        'Migration 020 compatibility mode:',
+        migration020
+    );
 
     verified = true;
 
@@ -2398,7 +2593,17 @@ try {
 
                 (SELECT count(*)::int
                  FROM public.inventory_initialization_authorizations)
-                    AS initialization_gates`
+                    AS initialization_gates
+
+                ${migration020 ? `
+
+                    ,
+
+                    (SELECT count(*)::int
+                     FROM public.inventory_registration_authorizations)
+                        AS registration_gates
+
+                ` : ''}`
 
         )
 
@@ -2410,7 +2615,11 @@ try {
 
         operation_gates: 0,
 
-        initialization_gates: 0
+        initialization_gates: 0,
+
+        ...(migration020 ? {
+            registration_gates: 0
+        } : {})
 
     });
 
@@ -2454,7 +2663,30 @@ try {
                 (SELECT count(*)::int
                  FROM public.inventory_stock_balances
                  WHERE workspace_id=ANY($1::uuid[]))
-                    AS balances`,
+                    AS balances
+
+                ${migration020 ? `
+
+                    ,
+
+                    (SELECT count(*)::int
+                     FROM public.inventory_item_registrations
+                     WHERE workspace_id=ANY($1::uuid[]))
+                        AS registrations,
+
+                    (SELECT count(*)::int
+                     FROM public.opossum_audit_log
+                     WHERE workspace_id=ANY($1::uuid[])
+                       AND action='inventory.item.registered')
+                        AS registration_audits,
+
+                    (SELECT count(*)::int
+                     FROM public.inventory_request_registry
+                     WHERE workspace_id=ANY($1::uuid[])
+                       AND operation_type='item_registration')
+                        AS registration_requests
+
+                ` : ''}`,
 
             [workspaceIds]
 
@@ -2470,9 +2702,83 @@ try {
 
         totals.transfers +
 
-        totals.reversals
+        totals.reversals +
+
+        (totals.registrations ?? 0)
 
     );
+
+    if (migration020) {
+
+        assert.equal(
+
+            totals.registrations,
+
+            fixtures.length * 2
+
+        );
+
+        assert.equal(
+
+            totals.registration_audits,
+
+            totals.registrations
+
+        );
+
+        assert.equal(
+
+            totals.registration_requests,
+
+            totals.registrations
+
+        );
+
+        const referenceCheck = (
+
+            await q(`
+
+                SELECT
+
+                    count(*)::int AS discrepancies
+
+                FROM public.inventory_reference_sequences
+
+                WHERE workspace_id=ANY($1::uuid[])
+
+                  AND last_number <> 2
+
+            `, [workspaceIds])
+
+        ).rows[0];
+
+        assert.equal(
+            referenceCheck.discrepancies,
+            0
+        );
+
+        const counterCount = (
+
+            await q(`
+
+                SELECT count(*)::int AS n
+
+                FROM public.inventory_reference_sequences
+
+                WHERE workspace_id=ANY($1::uuid[])
+
+            `, [workspaceIds])
+
+        ).rows[0].n;
+
+        assert.equal(
+            counterCount,
+            fixtures.length
+        );
+
+        say('All controlled registrations and reference counters reconcile');
+
+    }
 
     assert.equal(
 

@@ -5,7 +5,7 @@ import nextEnv from '@next/env';
 
 // ============================================================
 // OPOSSUM CORE
-// Migration 017 — Inventory Transfer and Reversal Concurrency
+// Migration 017 â€” Inventory Transfer and Reversal Concurrency
 // Isolated local test database only.
 // ============================================================
 
@@ -326,7 +326,7 @@ async function blocked(
 try {
 
     // ========================================================
-    // 01 — DATABASE SAFETY VERIFICATION
+    // 01 â€” DATABASE SAFETY VERIFICATION
     // ========================================================
 
     const identity = (
@@ -353,13 +353,28 @@ try {
 
     assert.equal(migration.n, 1);
 
+    const migration020 = (
+        await q(`
+            SELECT EXISTS(
+                SELECT 1
+                FROM public.schema_migrations
+                WHERE version = '020'
+            ) AS installed
+        `)
+    ).rows[0].installed;
+
+    console.log(
+        'Migration 020 compatibility mode:',
+        migration020
+    );
+
     verified = true;
 
     say('Isolated test database and Migration 017 verified');
 
 
     // ========================================================
-    // 02 — CREATE ISOLATED FICTIONAL FIXTURES
+    // 02 â€” CREATE ISOLATED FICTIONAL FIXTURES
     // ========================================================
 
     const c = await pool.connect();
@@ -420,21 +435,56 @@ try {
             );
         }
 
-        await c.query(
-            `INSERT INTO public.inventory_categories(
-                id,workspace_id,name
-             )
-             VALUES($1,$2,'QA Hardwood')`,
-            [cat, w]
-        );
+        let fixtureCategoryId = cat;
+        let fixtureUnitId = unit;
 
-        await c.query(
-            `INSERT INTO public.inventory_units(
-                id,workspace_id,code,name
-             )
-             VALUES($1,$2,'board ft','Board Feet')`,
-            [unit, w]
-        );
+        if (migration020) {
+
+            await c.query(`
+                SELECT public.initialize_inventory_workspace(
+                    $1,$2,$3
+                )
+            `, [w, owner, so]);
+
+            const categoryResult = await c.query(`
+                SELECT id
+                FROM public.inventory_categories
+                WHERE workspace_id = $1
+                  AND name = 'Lumber'
+            `, [w]);
+
+            const unitResult = await c.query(`
+                SELECT id
+                FROM public.inventory_units
+                WHERE workspace_id = $1
+                  AND code = 'board ft'
+            `, [w]);
+
+            assert.equal(categoryResult.rows.length, 1);
+            assert.equal(unitResult.rows.length, 1);
+
+            fixtureCategoryId = categoryResult.rows[0].id;
+            fixtureUnitId = unitResult.rows[0].id;
+
+            say('Controlled Inventory workspace initialized');
+
+        } else {
+
+            await c.query(`
+                INSERT INTO public.inventory_categories(
+                    id,workspace_id,name
+                )
+                VALUES($1,$2,'QA Hardwood')
+            `, [cat, w]);
+
+            await c.query(`
+                INSERT INTO public.inventory_units(
+                    id,workspace_id,code,name
+                )
+                VALUES($1,$2,'board ft','Board Feet')
+            `, [unit, w]);
+
+        }
 
         await c.query(
             `INSERT INTO public.inventory_warehouses(
@@ -464,26 +514,126 @@ try {
             ]
         );
 
-        for (const item of items) {
-            await c.query(
-                `INSERT INTO public.opossum_records(
-                    id,workspace_id,module_key,
-                    record_type,created_by
-                 )
-                 VALUES($1,$2,'inventory','item',$3)`,
-                [item, w, owner]
+        for (let index = 0; index < items.length; index++) {
+
+            const item = items[index];
+
+            if (migration020) {
+
+                const payload = {
+                    name: 'QA 017 Item',
+                    sku: item,
+                    categoryId: fixtureCategoryId,
+                    unitId: fixtureUnitId,
+                    unitCost: 0,
+                    registrationMode: 'deferred'
+                };
+
+                const response = await c.query(`
+                    SELECT public.register_inventory_item(
+                        $1,$2,$3,$4,$5::jsonb
+                    ) AS result
+                `, [
+                    w,
+                    owner,
+                    so,
+                    uuid(),
+                    JSON.stringify(payload)
+                ]);
+
+                const result = response.rows[0].result;
+
+                assert.ok(result.itemId);
+
+                assert.equal(result.replayed, false);
+
+                assert.equal(
+                    Number(result.openingQuantity),
+                    0
+                );
+
+                assert.equal(
+                    result.openingMovementId,
+                    null
+                );
+
+                items[index] = result.itemId;
+
+            } else {
+
+                await c.query(`
+                    INSERT INTO public.opossum_records(
+                        id,workspace_id,module_key,
+                        record_type,created_by
+                    )
+                    VALUES($1,$2,'inventory','item',$3)
+                `, [item, w, owner]);
+
+                await c.query(`
+                    INSERT INTO public.inventory_items(
+                        record_id,workspace_id,name,sku,
+                        category_id,unit_id,unit_cost
+                    )
+                    VALUES(
+                        $1,$2,'QA 017 Item',$3,$4,$5,0
+                    )
+                `, [
+                    item,
+                    w,
+                    item,
+                    fixtureCategoryId,
+                    fixtureUnitId
+                ]);
+
+            }
+
+        }
+
+        if (migration020) {
+
+            const fixtureCounts = (
+                await c.query(`
+                    SELECT
+                        (
+                            SELECT count(*)::int
+                            FROM public.inventory_items
+                            WHERE workspace_id = $1
+                        ) AS items,
+
+                        (
+                            SELECT count(*)::int
+                            FROM public.inventory_item_registrations
+                            WHERE workspace_id = $1
+                        ) AS registrations,
+
+                        (
+                            SELECT count(*)::int
+                            FROM public.inventory_stock_balances
+                            WHERE workspace_id = $1
+                        ) AS balances,
+
+                        (
+                            SELECT count(*)::int
+                            FROM public.inventory_stock_movements
+                            WHERE workspace_id = $1
+                        ) AS movements
+                `, [w])
+            ).rows[0];
+
+            assert.deepEqual(fixtureCounts, {
+                items: items.length,
+                registrations: items.length,
+                balances: 0,
+                movements: 0
+            });
+
+            say(
+                items.length +
+                ' controlled deferred item fixtures created'
             );
 
-            await c.query(
-                `INSERT INTO public.inventory_items(
-                    record_id,workspace_id,name,sku,
-                    category_id,unit_id,unit_cost
-                 )
-                 VALUES(
-                    $1,$2,'QA 017 Item',$3,$4,$5,0
-                 )`,
-                [item, w, item, cat, unit]
-            );
+            say('Deferred registration preserved empty stock');
+
         }
 
         await c.query('COMMIT');
@@ -502,7 +652,7 @@ try {
 
 
     // ========================================================
-    // 03 — COMPETING TRANSFERS
+    // 03 â€” COMPETING TRANSFERS
     // ========================================================
 
     await post(items[0], locA, 'received', 100);
@@ -524,7 +674,7 @@ try {
 
 
     // ========================================================
-    // 04 — TWENTY SIMULTANEOUS TRANSFERS
+    // 04 â€” TWENTY SIMULTANEOUS TRANSFERS
     // ========================================================
 
     await post(items[1], locA, 'received', 100);
@@ -547,7 +697,7 @@ try {
 
 
     // ========================================================
-    // 05 — OPPOSING TRANSFER DIRECTIONS
+    // 05 â€” OPPOSING TRANSFER DIRECTIONS
     // ========================================================
 
     await post(items[2], locA, 'received', 100);
@@ -572,7 +722,7 @@ try {
 
 
     // ========================================================
-    // 06 — CONCURRENT DESTINATION BALANCE CREATION
+    // 06 â€” CONCURRENT DESTINATION BALANCE CREATION
     // ========================================================
 
     await post(items[3], locA, 'received', 100);
@@ -600,7 +750,7 @@ try {
 
 
     // ========================================================
-    // 07 — IDENTICAL CONCURRENT TRANSFER REQUESTS
+    // 07 â€” IDENTICAL CONCURRENT TRANSFER REQUESTS
     // ========================================================
 
     await post(items[4], locA, 'received', 100);
@@ -642,7 +792,7 @@ try {
 
 
     // ========================================================
-    // 08 — CONFLICTING TRANSFER REQUESTS
+    // 08 â€” CONFLICTING TRANSFER REQUESTS
     // ========================================================
 
     await post(items[5], locA, 'received', 100);
@@ -677,7 +827,7 @@ try {
 
 
     // ========================================================
-    // 09 — CONCURRENT INDIVIDUAL MOVEMENT REVERSALS
+    // 09 â€” CONCURRENT INDIVIDUAL MOVEMENT REVERSALS
     // ========================================================
 
     const originalReceipt = await post(
@@ -703,7 +853,7 @@ try {
 
 
     // ========================================================
-    // 10 — CONCURRENT COMPLETE TRANSFER REVERSALS
+    // 10 â€” CONCURRENT COMPLETE TRANSFER REVERSALS
     // ========================================================
 
     await post(items[7], locA, 'received', 100);
@@ -733,7 +883,7 @@ try {
 
 
     // ========================================================
-    // 11 — IDENTICAL CONCURRENT REVERSAL REQUESTS
+    // 11 â€” IDENTICAL CONCURRENT REVERSAL REQUESTS
     // ========================================================
 
     const replayReceipt = await post(
@@ -773,7 +923,7 @@ try {
 
 
     // ========================================================
-    // 12 — CONCURRENT TRANSFER AND CONSUMPTION
+    // 12 â€” CONCURRENT TRANSFER AND CONSUMPTION
     // ========================================================
 
     await post(items[9], locA, 'received', 100);
@@ -792,7 +942,7 @@ try {
 
 
     // ========================================================
-    // 13 — CROSS-OPERATION REQUEST COLLISIONS
+    // 13 â€” CROSS-OPERATION REQUEST COLLISIONS
     // ========================================================
 
     await post(items[10], locA, 'received', 100);
@@ -887,7 +1037,7 @@ try {
 
 
     // ========================================================
-    // 14 — CONCURRENT SESSION REVOCATION
+    // 14 â€” CONCURRENT SESSION REVOCATION
     // ========================================================
 
     await post(items[12], locA, 'received', 100);
@@ -917,7 +1067,7 @@ try {
 
 
     // ========================================================
-    // 15 — CONCURRENT MEMBERSHIP SUSPENSION
+    // 15 â€” CONCURRENT MEMBERSHIP SUSPENSION
     // ========================================================
 
     await post(items[13], locA, 'received', 100);
@@ -949,7 +1099,7 @@ try {
 
 
     // ========================================================
-    // 16 — CONCURRENT ITEM ARCHIVAL
+    // 16 â€” CONCURRENT ITEM ARCHIVAL
     // ========================================================
 
     await post(items[14], locA, 'received', 100);
@@ -973,7 +1123,7 @@ try {
 
 
     // ========================================================
-    // 17 — CONCURRENT REVERSAL SESSION REVOCATION
+    // 17 â€” CONCURRENT REVERSAL SESSION REVOCATION
     // ========================================================
 
     const protectedReceipt = await post(
@@ -1002,7 +1152,7 @@ try {
 
 
     // ========================================================
-    // 18 — LEDGER RECONCILIATION
+    // 18 â€” LEDGER RECONCILIATION
     // ========================================================
 
     const ledger = (
@@ -1170,7 +1320,7 @@ try {
 
 
     // ========================================================
-    // 19 — AUDIT AND AUTHORIZATION RECONCILIATION
+    // 19 â€” AUDIT AND AUTHORIZATION RECONCILIATION
     // ========================================================
 
     const counts = (
@@ -1195,7 +1345,8 @@ try {
                 (SELECT count(*)::int
                  FROM public.opossum_audit_log
                  WHERE workspace_id=$1
-                   AND module_key='inventory') AS audits,
+                   AND module_key='inventory'
+                   AND action LIKE 'inventory.stock.%') AS audits,
 
                 (SELECT count(*)::int
                  FROM public.inventory_post_authorizations
@@ -1225,6 +1376,113 @@ try {
     );
 
     say('Audit records and authorization cleanup verified');
+
+    if (migration020) {
+
+        const registrationCounts = (
+            await q(`
+                SELECT
+                    (
+                        SELECT count(*)::int
+                        FROM public.inventory_item_registrations
+                        WHERE workspace_id = $1
+                    ) AS registrations,
+
+                    (
+                        SELECT count(*)::int
+                        FROM public.inventory_request_registry
+                        WHERE workspace_id = $1
+                          AND operation_type = 'item_registration'
+                    ) AS registration_requests,
+
+                    (
+                        SELECT count(*)::int
+                        FROM public.inventory_request_registry
+                        WHERE workspace_id = $1
+                          AND operation_type = 'stock_movement'
+                    ) AS movement_requests,
+
+                    (
+                        SELECT count(*)::int
+                        FROM public.inventory_request_registry
+                        WHERE workspace_id = $1
+                          AND operation_type = 'stock_transfer'
+                    ) AS transfer_requests,
+
+                    (
+                        SELECT count(*)::int
+                        FROM public.inventory_request_registry
+                        WHERE workspace_id = $1
+                          AND operation_type = 'stock_reversal'
+                    ) AS reversal_requests,
+
+                    (
+                        SELECT count(*)::int
+                        FROM public.inventory_request_registry
+                        WHERE workspace_id = $1
+                    ) AS total_requests,
+
+                    (
+                        SELECT count(*)::int
+                        FROM public.opossum_audit_log
+                        WHERE workspace_id = $1
+                          AND action = 'inventory.item.registered'
+                    ) AS registration_audits,
+
+                    (
+                        SELECT count(*)::int
+                        FROM public.inventory_registration_authorizations
+                        WHERE workspace_id = $1
+                    ) AS registration_gates,
+
+                    (
+                        SELECT count(*)::int
+                        FROM public.inventory_initialization_authorizations
+                        WHERE workspace_id = $1
+                    ) AS initialization_gates,
+
+                    (
+                        SELECT last_number::int
+                        FROM public.inventory_reference_sequences
+                        WHERE workspace_id = $1
+                    ) AS reference_counter
+
+            `, [w])
+        ).rows[0];
+
+        assert.deepEqual(registrationCounts, {
+
+            registrations: items.length,
+
+            registration_requests: items.length,
+
+            movement_requests: counts.movements,
+
+            transfer_requests: counts.transfers,
+
+            reversal_requests: counts.reversals,
+
+            total_requests:
+                items.length
+                + counts.movements
+                + counts.transfers
+                + counts.reversals,
+
+            registration_audits: items.length,
+
+            registration_gates: 0,
+
+            initialization_gates: 0,
+
+            reference_counter: items.length
+
+        });
+
+        say('Migration 020 registration reconciliation');
+
+        console.table(registrationCounts);
+
+    }
 
 
     // ========================================================
