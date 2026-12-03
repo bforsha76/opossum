@@ -5,3 +5,67 @@ node_modules
 .env.*
 *.log
 coverage
+
+# ===== OPOSSUM DEVELOPMENT ARTIFACTS =====
+
+# Historical backups
+backups
+inventory-restore-verified
+ts files
+**/*.bak
+**/*.backup
+**/*.backup.txt
+**/*.backup.*.txt
+
+# Historical regression collections
+regression-B02
+regression-B02-foundation
+
+# Development reports and inspection artifacts
+A05-*.txt
+B01*.txt
+B02-*.txt
+B03-*.txt
+B04-*.txt
+migration-*.txt
+database-checkpoint-*.txt
+opossum-*-review.txt
+
+# Root-level diagnostic SQL only
+A05-*.sql
+B02-*.sql
+B03-*.sql
+B04-*.sql
+migration-*-inspection.sql
+
+# Database exports
+**/*.dump
+**/*.sql.gz
+**/*.pgdump
+knowledge-before-postgresql.json
+
+# Credentials
+**/.env*
+**/*.pem
+**/*.key
+**/*.pfx
+**/*.p12
+scripts/setup-owner-password.cjs
+
+# Browser regression artifacts
+playwright-report
+playwright/.cache
+test-results
+blob-report
+
+# Generated and local files
+**/*.log
+**/*.tsbuildinfo
+out
+build
+.vercel
+
+# ===== END OPOSSUM DEVELOPMENT ARTIFACTS =====
+
+# Retained duplicate migration
+010_project_milestones.sql

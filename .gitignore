@@ -44,3 +44,61 @@ scripts/setup-owner-password.cjs
 database/archive/003_notifications.sql.backup
 rclibdb.ts.backup.txt
 src/components/CoreDashboard.backup.tsx.txt
+
+# ===== OPOSSUM DEVELOPMENT ARTIFACTS =====
+
+# Historical backups
+/backups/
+/inventory-restore-verified/
+/ts files/
+*.bak
+*.backup
+*.backup.txt
+*.backup.*.txt
+
+# Historical regression collections
+/regression-B02/
+/regression-B02-foundation/
+
+# Development reports
+/A05-*.txt
+/B01*.txt
+/B02-*.txt
+/B03-*.txt
+/B04-*.txt
+/migration-*.txt
+/database-checkpoint-*.txt
+/opossum-*-review.txt
+
+# Local database exports
+*.dump
+*.sql.gz
+*.pgdump
+/knowledge-before-postgresql.json
+
+# Credentials and certificates
+*.key
+*.pfx
+*.p12
+.env*
+
+# Browser regression artifacts
+/playwright-report/
+/playwright/.cache/
+/test-results/
+/blob-report/
+
+# Local diagnostics
+*.log
+
+# ===== END OPOSSUM DEVELOPMENT ARTIFACTS =====
+
+
+# Local SQL inspection and recovery artifacts
+/010_project_milestones.sql
+/A05-knowledge-fixture-inspection.sql
+/B03-post-migration-fingerprint-inspection.sql
+/B03-primary-fingerprint-inspection.sql
+/B03-recovery-fingerprint-inspection.sql
+/B04-configuration-architecture-inspection.sql
+/B04-configuration-guard-integration.sql
