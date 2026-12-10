@@ -102,3 +102,8 @@ src/components/CoreDashboard.backup.tsx.txt
 /B03-recovery-fingerprint-inspection.sql
 /B04-configuration-architecture-inspection.sql
 /B04-configuration-guard-integration.sql
+
+.env
+.env.local
+.env.*.local
+.env.production

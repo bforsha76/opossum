@@ -1,42 +1,40 @@
+import { access as accessFile } from "node:fs/promises";
+import path from "node:path";
 import { Suspense } from "react";
-import { redirect } from "next/navigation";
 
-import { getSessionCookie } from "@/lib/auth/sessionCookies";
-import { validateSession } from "@/lib/auth/sessionService";
-import { getWorkspaceAccess } from "@/lib/authorization/workspaceAccess";
 import CoreDashboard from "@/components/CoreDashboard";
+import { requireCurrentWorkspace } from "@/lib/authorization/currentWorkspace";
+import { db } from "@/lib/db";
+
+async function getWorkspaceLogoUrl(workspaceId: string) {
+  // Workspace IDs are used as filenames for deployment-provided logos.
+  if (!/^[a-f0-9-]{36}$/i.test(workspaceId)) return undefined;
+
+  const logo = `workspace-logos/${workspaceId}.png`;
+  try {
+    await accessFile(path.join(process.cwd(), "public", logo));
+    return `/${logo}`;
+  } catch {
+    return undefined;
+  }
+}
 
 async function ProtectedDashboard() {
-  const sessionToken = await getSessionCookie();
-  if (!sessionToken) redirect("/login");
+  const { userId, workspaceId } = await requireCurrentWorkspace();
+  const [business, logoUrl] = await Promise.all([
+    db.query<{ name: string }>("SELECT name FROM workspaces WHERE id = $1", [workspaceId]),
+    getWorkspaceLogoUrl(workspaceId),
+  ]);
 
-  const session = await validateSession(sessionToken);
-  if (!session) redirect("/login");
-
-  const { db } = await import("@/lib/db");
-  const memberships = await db.query<{ workspace_id: string }>(
-    `
-    SELECT wm.workspace_id
-    FROM workspace_members wm
-    INNER JOIN workspaces w ON w.id = wm.workspace_id
-    INNER JOIN users u ON u.id = wm.user_id
-    WHERE wm.user_id = $1
-      AND wm.status = 'active'
-      AND w.status = 'active'
-      AND u.status = 'active'
-    ORDER BY wm.created_at ASC
-    LIMIT 1
-    `,
-    [session.user.id]
+  return (
+    <CoreDashboard
+      key={`${workspaceId}:${userId}`}
+      userId={userId}
+      workspaceId={workspaceId}
+      workspaceName={business.rows[0]?.name ?? "Workspace"}
+      logoUrl={logoUrl}
+    />
   );
-
-  const workspaceId = memberships.rows[0]?.workspace_id;
-  if (!workspaceId) redirect("/no-workspace");
-
-  const access = await getWorkspaceAccess(session.user.id, workspaceId);
-  if (!access) redirect("/no-workspace");
-
-  return <CoreDashboard workspaceId={workspaceId} />;
 }
 
 export default function Home() {

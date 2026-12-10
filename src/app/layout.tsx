@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import OpossumSidebar from "@/components/OpossumSidebar";
+import { NotificationProvider } from "@/components/ui/OpossumFeedback";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -16,7 +17,7 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "Opossum CORE",
   description:
-    "Opossum CORE — the central workspace for an integrated, AI-enabled business management ecosystem.",
+    "Opossum CORE â€” the central workspace for an integrated, AI-enabled business management ecosystem.",
 };
 
 export default function RootLayout({
@@ -30,6 +31,7 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full">
+        <NotificationProvider>
         <div className="min-h-screen bg-[#071525] md:flex">
           <OpossumSidebar />
 
@@ -37,6 +39,7 @@ export default function RootLayout({
   {children}
 </div>
         </div>
+      </NotificationProvider>
       </body>
     </html>
   );

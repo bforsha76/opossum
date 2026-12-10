@@ -12,7 +12,7 @@
   "dependencies": {
     "argon2": "^0.45.1",
     "dotenv": "^18.0.9",
-    "next": "^16.4.3",
+    "next": "16.5.0",
     "openai": "^7.45.1",
     "pg": "^8.23.1",
     "react": "19.3.0",
@@ -21,6 +21,7 @@
     "server-only": "^0.0.1"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.2",
     "@tailwindcss/postcss": "^4.3.5",
     "@tailwindcss/turbopack": "^4",
     "@types/node": "^20",

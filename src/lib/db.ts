@@ -7,32 +7,95 @@ throw new Error("DATABASE_URL is not configured in .env.local");
 }
 // Prevent local development from accidentally accessing production.
 // Protect production data during local development.
-if (process.env.NODE_ENV !== "production") {
-  const databaseUrl = new URL(connectionString);
+const databaseUrl = new URL(connectionString);
 
-  const databaseName = decodeURIComponent(
-    databaseUrl.pathname.replace(/^\//, "")
+const databaseName = decodeURIComponent(
+  databaseUrl.pathname.replace(/^\//, "")
+);
+
+const testMode = process.env.OPOSSUM_TEST_MODE;
+
+const knowledgeTestDatabase =
+  "opossum_dev_knowledge_test";
+
+const allowedHosts = [
+  "localhost",
+  "127.0.0.1",
+];
+
+if (
+  testMode !== undefined &&
+  testMode !== "knowledge-api"
+) {
+  throw new Error(
+    "DATABASE SAFETY CHECK FAILED: Unknown test mode."
   );
+}
 
-  const databaseHost = databaseUrl.hostname;
-
-  const allowedHosts = ["localhost", "127.0.0.1"];
+if (testMode === "knowledge-api") {
 
   if (
-    databaseName !== "opossum_dev" ||
-    !allowedHosts.includes(databaseHost)
+    process.env.NODE_ENV !== "development" ||
+    databaseUrl.protocol !== "postgresql:" &&
+      databaseUrl.protocol !== "postgres:" ||
+    databaseName !== knowledgeTestDatabase ||
+    databaseUrl.hostname !== "127.0.0.1" ||
+    databaseUrl.port !== "5432" ||
+    databaseUrl.search !== "" ||
+    databaseUrl.hash !== "" ||
+    databaseUrl.username !== "opossum_dev_user" ||
+    process.env.APP_URL !== "http://127.0.0.1:3001"
   ) {
+
     throw new Error(
-      "DATABASE SAFETY CHECK FAILED: Local development must use the local opossum_dev database."
+      "DATABASE SAFETY CHECK FAILED: Invalid Knowledge API test environment."
     );
+
   }
+
+  console.warn(
+    "[OPOSSUM TEST MODE] Isolated Knowledge API database selected."
+  );
+
+} else {
+
+  // Never permit the isolated Knowledge database to be
+  // accessed through the normal application environment.
+
+  if (databaseName === knowledgeTestDatabase) {
+
+    throw new Error(
+      "DATABASE SAFETY CHECK FAILED: Knowledge test mode is required."
+    );
+
+  }
+
+  // Preserve normal development database restrictions.
+
+  if (process.env.NODE_ENV !== "production") {
+
+    if (
+      databaseName !== "opossum_dev" ||
+      !allowedHosts.includes(databaseUrl.hostname)
+    ) {
+
+      throw new Error(
+        "DATABASE SAFETY CHECK FAILED: Local development must use the local opossum_dev database."
+      );
+
+    }
+
+  }
+
 }
 declare global {
 var opossumDbPool: Pool | undefined;
 }
 
 export const db =
-globalThis.opossumDbPool ??
+(testMode === "knowledge-api"
+  ? undefined
+  : globalThis.opossumDbPool) ??
 new Pool({
 connectionString,
 max: 5,
@@ -41,8 +104,11 @@ connectionTimeoutMillis: 5_000,
 allowExitOnIdle: false,
 });
 
-if (process.env.NODE_ENV !== "production") {
-globalThis.opossumDbPool = db;
+if (
+  process.env.NODE_ENV !== "production" &&
+  testMode !== "knowledge-api"
+) {
+  globalThis.opossumDbPool = db;
 }
 
 db.on("error", (error) => {

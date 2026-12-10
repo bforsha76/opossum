@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useState, type ReactElement } from "react";
+import ModuleIcon from "@/components/ui/ModuleIcon";
+
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import AICommandCenter from "@/components/AICommandCenter";
+import DashboardPanels, { useDashboardPanels } from "@/components/DashboardPanels";
 
-type AICommandCenterComponent = (props: { workspaceId?: string }) => ReactElement;
 
-const AICommandCenterWithWorkspace =
-  AICommandCenter as unknown as AICommandCenterComponent;
 
 interface RecentActivityEntry {
   id: string;
@@ -17,14 +17,9 @@ interface RecentActivityEntry {
   created_at: string;
 }
 
-const modules = [
-  { name: "Projects", code: "01", description: "Organize objectives, tasks, and project progress.", status: "Foundation", href: "/projects", color: "#60A5FA", symbol: "◈" },
-  { name: "Knowledge", code: "02", description: "Connect business information, documents, and knowledge.", status: "Foundation", href: "/knowledge", color: "#B49AFF", symbol: "◇" },
-  { name: "Estimates", code: "03", description: "Develop material calculations and project estimates.", status: "Planned", href: "/estimate", color: "#56D6C6", symbol: "▤" },
-  { name: "Inventory", code: "04", description: "Track materials, stock, and shop resources.", status: "Planned", href: "/inventory", color: "#F2B86B", symbol: "▦" },
-  { name: "Maker", code: "05", description: "Connect designs, fabrication, and manufacturing.", status: "Planned", href: "/maker", color: "#F38FA5", symbol: "⬡" },
-  { name: "Market", code: "06", description: "Support products, sales, and customer activity.", status: "Planned", href: "/market", color: "#80D5A7", symbol: "✧" },
-];
+import { OPOSSUM_MODULES } from "@/lib/config/modules";
+
+const modules = OPOSSUM_MODULES;
 
 interface DashboardMetrics {
   activeProjects: number;
@@ -40,7 +35,18 @@ const metricCards = [
   { label: "Estimates", key: "estimates", detail: "Integration pending", color: "#56D6C6", href: "/estimate" },
 ] as const;
 
-export default function CoreDashboard({ workspaceId }: { workspaceId: string }) {
+type CoreDashboardProps = {
+  workspaceId: string;
+  workspaceName: string;
+  userId: string;
+  logoUrl?: string;
+};
+
+export default function CoreDashboard({ workspaceId, workspaceName, userId, logoUrl }: CoreDashboardProps) {
+  const [systemHealth, setSystemHealth] = useState<
+  "checking" | "online" | "offline"
+>("checking");
+
  useEffect(() => {
   let mounted = true;
 
@@ -66,9 +72,7 @@ export default function CoreDashboard({ workspaceId }: { workspaceId: string }) 
     mounted = false;
   };
 }, []);
-  const [systemHealth, setSystemHealth] = useState<
-  "checking" | "online" | "offline"
->("checking");
+
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
   const [metricsLoading, setMetricsLoading] = useState(true);
   const [metricsError, setMetricsError] = useState(false);
@@ -156,110 +160,10 @@ export default function CoreDashboard({ workspaceId }: { workspaceId: string }) 
     }
   }
 
-  return (
-    <main className="min-h-screen bg-[#071525] text-[#E8F2FF]">
-      <header className="flex min-h-[76px] flex-wrap items-center justify-between gap-4 border-b border-[#1C4264] bg-[#091B30] px-6 py-4 shadow-[0_4px_24px_rgba(0,0,0,0.15)] sm:px-10">
-<div className="flex flex-col justify-center">
-  <p className="text-[11px] font-semibold uppercase tracking-[0.23em] text-[#6BC6EA]">
-    OPOSSUM / CORE
-  </p>
+  const panelLayout = useDashboardPanels(workspaceId, userId);
 
-  <h1 className="mt-1 text-2xl font-semibold tracking-tight text-[#E8F2FF]">
-    Workspace Overview
-  </h1>
-
-  <div
-    aria-hidden="true"
-    className="mt-2 h-[2px] w-28 rounded-full bg-gradient-to-r from-[#38BDF8] via-[#67D9FF] to-transparent shadow-[0_0_12px_rgba(56,189,248,0.5)]"
-  />
-</div>
-        <div className="flex items-center gap-3">
-          <span className="rounded-full border border-[#34516C] bg-[#132B43] px-4 py-2 text-xs font-semibold text-[#B9D0E6]">VERSION 0.1</span>
-          <button type="button" onClick={handleLogout} className="rounded-full border border-[#3C6283] bg-[#183956] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#275277]">Log Out</button>
-        </div>
-      </header>
-
-      <div className="mx-auto max-w-7xl space-y-9 px-5 py-8 sm:px-10">
-        <section className="relative overflow-hidden rounded-3xl border border-[#284D70] bg-gradient-to-br from-[#132D4B] via-[#102740] to-[#0B2036] p-7 shadow-[0_12px_40px_rgba(0,0,0,0.18)] sm:p-9">
-          <div aria-hidden="true" className="pointer-events-none absolute -right-20 -top-28 h-72 w-72 rounded-full bg-[#2873A8]/20 blur-3xl" />
-          {/* OPOSSUM CORE — GEOMETRIC WAVE */}
-<div
-  aria-hidden="true"
-  className="pointer-events-none absolute inset-y-0 right-0 hidden w-[55%] overflow-hidden md:block"
->
-  <svg
-    viewBox="0 0 600 300"
-    preserveAspectRatio="xMidYMid slice"
-    className="h-full w-full"
-    fill="none"
-  >
-    <defs>
-      <linearGradient id="opossumWave" x1="0" y1="0" x2="1" y2="0">
-        <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.05" />
-        <stop offset="50%" stopColor="#38BDF8" stopOpacity="0.65" />
-        <stop offset="100%" stopColor="#67E8F9" stopOpacity="0.15" />
-      </linearGradient>
-
-      <filter id="opossumGlow">
-        <feGaussianBlur stdDeviation="3" />
-      </filter>
-    </defs>
-
-    {Array.from({ length: 18 }, (_, index) => {
-      const offset = index * 11;
-
-      return (
-        <path
-          key={index}
-          d={`M -50 ${180 + offset}
-              C 100 ${40 + offset},
-                200 ${280 - offset},
-                350 ${120 + offset}
-              S 550 ${80 + offset},
-                700 ${160 + offset}`}
-          stroke="url(#opossumWave)"
-          strokeWidth="1.2"
-          opacity={0.25 + index * 0.025}
-        />
-      );
-    })}
-
-    <path
-      d="M -50 180 C 100 40, 200 280, 350 120 S 550 80, 700 160"
-      stroke="#38BDF8"
-      strokeWidth="2"
-      opacity="0.5"
-      filter="url(#opossumGlow)"
-    />
-  </svg>
-</div>
-          <div className="relative">
-            <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[#79D4D2]">Optimized Processes &amp; Smart Management</p>
-            <h2 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">Welcome to OPOSSUM CORE</h2>
-            <p className="mt-4 max-w-2xl text-sm leading-7 text-[#BFD3E6]">Your connected workspace for projects, knowledge, operations, and the capabilities we are building next.</p>
-            <p className="mt-2 text-sm font-medium text-[#8AC8E8]">One ecosystem. Infinite possibilities.</p>
-            <div className="mt-7 flex flex-wrap gap-3">
-              <Link href="/projects" className="rounded-xl bg-[#6BC6EA] px-5 py-3 text-sm font-semibold text-[#082037] transition hover:bg-[#92D9F2]">Open Projects →</Link>
-              <a href="#modules" className="rounded-xl border border-[#4C7292] px-5 py-3 text-sm font-semibold text-white transition hover:bg-white/10">Explore Modules</a>
-              <a href="#assistant" className="rounded-xl border border-[#4C7292] px-5 py-3 text-sm font-semibold text-white transition hover:bg-white/10">AI Command Center</a>
-            </div>
-          </div>
-        </section>
-
-        <section aria-labelledby="quick-actions-heading" className="rounded-2xl border border-[#284663] bg-[#10263E] p-6">
-          <div className="mb-5">
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#72C6E8]">Get things done</p>
-            <h2 id="quick-actions-heading" className="mt-1 text-xl font-semibold">Quick Actions</h2>
-            <p className="mt-2 text-sm text-[#91ACC5]">Jump directly into the existing creation workflows.</p>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-3">
-            <Link href="/projects?action=new-project" className="rounded-xl border border-[#416D91] bg-[#173B5B] px-5 py-4 text-sm font-semibold text-[#E8F2FF] transition hover:bg-[#235075]">＋ New Project →</Link>
-            <Link href="/projects?action=new-task" className="rounded-xl border border-[#416D91] bg-[#173B5B] px-5 py-4 text-sm font-semibold text-[#E8F2FF] transition hover:bg-[#235075]">＋ New Task →</Link>
-            <Link href="/knowledge" className="rounded-xl border border-[#416D91] bg-[#173B5B] px-5 py-4 text-sm font-semibold text-[#E8F2FF] transition hover:bg-[#235075]">＋ Add Knowledge →</Link>
-          </div>
-        </section>
-
-        <section aria-labelledby="overview-heading">
+  const atAGlance = (
+    <section aria-labelledby="overview-heading" className="rounded-2xl border border-[#28577A] bg-[#10263E] p-6">
           <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#72C6E8]">At a glance</p>
@@ -267,7 +171,7 @@ export default function CoreDashboard({ workspaceId }: { workspaceId: string }) 
             </div>
             <span className="text-xs text-[#8EACC6]">{metricsLoading ? "Loading workspace metrics..." : metricsError ? "Metrics unavailable" : "Workspace data"}</span>
           </div>
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-4 sm:grid-cols-2">
             {metricCards.map((item) => {
               const value = metrics?.[item.key];
               const display = metricsLoading
@@ -323,7 +227,7 @@ export default function CoreDashboard({ workspaceId }: { workspaceId: string }) 
 
   <p
     aria-live="polite"
-    className="mt-3 text-4xl font-bold tracking-tight text-white"
+    className="mt-3 text-3xl font-bold tracking-tight text-white"
     style={{
       textShadow: `0 0 20px ${item.color}35`,
     }}
@@ -339,19 +243,10 @@ export default function CoreDashboard({ workspaceId }: { workspaceId: string }) 
             })}
           </div>
         </section>
+  );
 
-        <section id="assistant" className="scroll-mt-8">
-          <div className="mb-5">
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#72C6E8]">Intelligent Operations</p>
-            <h2 className="mt-1 text-2xl font-semibold">AI Command Center</h2>
-            <p className="mt-2 text-sm text-[#91ACC5]">Your existing command interface, integrated into the CORE workspace.</p>
-          </div>
-          <div className="overflow-hidden rounded-2xl border border-[#294967] bg-[#10263E] p-1">
-            <AICommandCenter workspaceId={workspaceId} />
-          </div>
-        </section>
-{/* OPOSSUM CORE — SYSTEM STATUS */}
-<section
+  const systemStatus = (
+    <section
   id="system-status"
   className="scroll-mt-8 rounded-2xl border border-[#28577A] bg-[#10263E] p-6 shadow-[0_8px_32px_rgba(0,0,0,0.2)]"
 >
@@ -436,13 +331,156 @@ export default function CoreDashboard({ workspaceId }: { workspaceId: string }) 
     </div>
   </div>
 </section>
+  );
+
+  const activityPanel = (
+    <section id="activity" className="scroll-mt-8 rounded-2xl border border-[#284663] bg-[#10263E] p-6">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-xl font-semibold">Recent Activity</h2>
+              <p className="mt-1 text-sm text-[#9BB6CE]">Latest recorded business operations.</p>
+            </div>
+            <Link href="/activity" className="rounded-xl border border-[#3B5C7B] px-4 py-2 text-sm font-medium text-[#9BD6F2] transition hover:bg-[#1B3A56]">View All Activity →</Link>
+          </div>
+          {activityLoading ? (
+            <p className="py-6 text-center text-sm text-[#9BB6CE]">Loading recent activity...</p>
+          ) : activityError ? (
+            <p className="py-6 text-center text-sm text-[#E6B4A5]">Recent activity is temporarily unavailable.</p>
+          ) : recentActivity.length === 0 ? (
+            <p className="py-6 text-center text-sm text-[#9BB6CE]">No recent activity recorded.</p>
+          ) : (
+            <div className="divide-y divide-[#284663]">
+              {recentActivity.map((entry) => (
+                <div key={entry.id} className="flex flex-wrap items-center justify-between gap-3 py-4">
+                  <div>
+                    <p className="text-sm font-semibold">{entry.action.replaceAll(".", " ").replace(/\b\w/g, (letter) => letter.toUpperCase())}</p>
+                    <p className="mt-1 text-xs text-[#8EACC6]">{entry.module_key ?? "System"}</p>
+                  </div>
+                  <time dateTime={entry.created_at} className="text-xs text-[#8EACC6]">{new Date(entry.created_at).toLocaleString()}</time>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+  );
+
+  return (
+    <main className="min-h-screen bg-[#071525] text-[#E8F2FF]">
+      <header className="flex min-h-[76px] flex-wrap items-center justify-between gap-4 border-b border-[#1C4264] bg-[#091B30] px-6 py-4 shadow-[0_4px_24px_rgba(0,0,0,0.15)] sm:px-10">
+<div className="flex flex-col justify-center">
+  <p className="text-[11px] font-semibold uppercase tracking-[0.23em] text-[#6BC6EA]">
+    OPOSSUM / CORE
+  </p>
+
+  <h1 className="mt-1 text-2xl font-semibold tracking-tight text-[#E8F2FF]">
+    Workspace Overview
+  </h1>
+
+  <div
+    aria-hidden="true"
+    className="mt-2 h-[2px] w-28 rounded-full bg-gradient-to-r from-[#38BDF8] via-[#67D9FF] to-transparent shadow-[0_0_12px_rgba(56,189,248,0.5)]"
+  />
+</div>
+        <div className="flex items-center gap-3">
+          <span className="rounded-full border border-[#34516C] bg-[#132B43] px-4 py-2 text-xs font-semibold text-[#B9D0E6]">VERSION 0.1</span>
+          <button type="button" onClick={handleLogout} className="rounded-full border border-[#3C6283] bg-[#183956] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#275277]">Log Out</button>
+        </div>
+      </header>
+
+      <div className="mx-auto max-w-7xl space-y-9 px-5 py-8 sm:px-10">
+        <section className="relative overflow-hidden rounded-3xl border border-[#284D70] bg-gradient-to-br from-[#132D4B] via-[#102740] to-[#0B2036] p-7 shadow-[0_12px_40px_rgba(0,0,0,0.18)] sm:p-9">
+          <div aria-hidden="true" className="pointer-events-none absolute -right-20 -top-28 h-72 w-72 rounded-full bg-[#2873A8]/20 blur-3xl" />
+          {/* OPOSSUM CORE — GEOMETRIC WAVE */}
+<div
+  aria-hidden="true"
+  className="pointer-events-none absolute inset-y-0 right-0 hidden w-[55%] overflow-hidden md:block"
+>
+  <svg
+    viewBox="0 0 600 300"
+    preserveAspectRatio="xMidYMid slice"
+    className="h-full w-full"
+    fill="none"
+  >
+    <defs>
+      <linearGradient id="opossumWave" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.05" />
+        <stop offset="50%" stopColor="#38BDF8" stopOpacity="0.65" />
+        <stop offset="100%" stopColor="#67E8F9" stopOpacity="0.15" />
+      </linearGradient>
+
+      <filter id="opossumGlow">
+        <feGaussianBlur stdDeviation="3" />
+      </filter>
+    </defs>
+
+    {Array.from({ length: 18 }, (_, index) => {
+      const offset = index * 11;
+
+      return (
+        <path
+          key={index}
+          d={`M -50 ${180 + offset}
+              C 100 ${40 + offset},
+                200 ${280 - offset},
+                350 ${120 + offset}
+              S 550 ${80 + offset},
+                700 ${160 + offset}`}
+          stroke="url(#opossumWave)"
+          strokeWidth="1.2"
+          opacity={0.25 + index * 0.025}
+        />
+      );
+    })}
+
+    <path
+      d="M -50 180 C 100 40, 200 280, 350 120 S 550 80, 700 160"
+      stroke="#38BDF8"
+      strokeWidth="2"
+      opacity="0.5"
+      filter="url(#opossumGlow)"
+    />
+  </svg>
+</div>
+          <div className="relative grid items-center gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(12rem,16rem)]">
+            <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[#79D4D2]">Optimized Processes &amp; Smart Management</p>
+            <h2 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">Welcome to OPOSSUM CORE</h2>
+            <p className="mt-4 max-w-2xl text-sm leading-7 text-[#BFD3E6]">Your connected workspace for projects, knowledge, operations, and the capabilities we are building next.</p>
+            <p className="mt-2 text-sm font-medium text-[#8AC8E8]">One ecosystem. Infinite possibilities.</p>
+            <div className="mt-7 flex flex-wrap gap-3">
+              <Link href="/projects" className="rounded-xl bg-[#6BC6EA] px-5 py-3 text-sm font-semibold text-[#082037] transition hover:bg-[#92D9F2]">Open Projects →</Link>
+              <a href="#modules" className="rounded-xl border border-[#4C7292] px-5 py-3 text-sm font-semibold text-white transition hover:bg-white/10">Explore Modules</a>
+              <a href="#assistant" className="rounded-xl border border-[#4C7292] px-5 py-3 text-sm font-semibold text-white transition hover:bg-white/10">AI Command Center</a>
+            </div>
+            </div>
+            {logoUrl ? (
+              <img src={logoUrl} alt={workspaceName} className={`mx-auto max-w-full object-contain ${/^Fibonatree\b/i.test(workspaceName) ? "h-48 brightness-0 invert" : "h-24"}`} />
+            ) : (
+              <p className="text-center text-lg font-semibold text-white">{workspaceName}</p>
+            )}
+          </div>
+        </section>
+
+        <section aria-labelledby="quick-actions-heading" className="rounded-2xl border border-[#284663] bg-[#10263E] p-6">
+          <div className="mb-5">
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#72C6E8]">Get things done</p>
+            <h2 id="quick-actions-heading" className="mt-1 text-xl font-semibold">Quick Actions</h2>
+            <p className="mt-2 text-sm text-[#91ACC5]">Jump directly into the existing creation workflows.</p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Link href="/projects?action=new-project" className="rounded-xl border border-[#416D91] bg-[#173B5B] px-5 py-4 text-sm font-semibold text-[#E8F2FF] transition hover:bg-[#235075]">＋ New Project →</Link>
+            <Link href="/projects?action=new-task" className="rounded-xl border border-[#416D91] bg-[#173B5B] px-5 py-4 text-sm font-semibold text-[#E8F2FF] transition hover:bg-[#235075]">＋ New Task →</Link>
+            <Link href="/knowledge" className="rounded-xl border border-[#416D91] bg-[#173B5B] px-5 py-4 text-sm font-semibold text-[#E8F2FF] transition hover:bg-[#235075]">＋ Add Knowledge →</Link>
+          </div>
+        </section>
+
         <section id="modules" className="scroll-mt-8">
           <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#72C6E8]">Capability Architecture</p>
               <h2 className="mt-1 text-2xl font-semibold">Module Registry</h2>
             </div>
-            <span className="rounded-full border border-[#2B4D6B] bg-[#10263E] px-3 py-1 text-xs text-[#A7C4DC]">6 registered modules</span>
+            <span className="rounded-full border border-[#2B4D6B] bg-[#10263E] px-3 py-1 text-xs text-[#A7C4DC]">{modules.length} business modules</span>
           </div>
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             {modules.map((module) => (
@@ -461,7 +499,7 @@ export default function CoreDashboard({ workspaceId }: { workspaceId: string }) 
     boxShadow: `0 0 18px ${module.color}25`,
   }}
 >
-  {module.symbol}
+  <ModuleIcon moduleKey={module.key} size={28} />
 </span>
                  <span
   className="
@@ -492,33 +530,27 @@ export default function CoreDashboard({ workspaceId }: { workspaceId: string }) 
           </div>
         </section>
 
-        <section id="activity" className="scroll-mt-8 rounded-2xl border border-[#284663] bg-[#10263E] p-6">
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-xl font-semibold">Recent Activity</h2>
-              <p className="mt-1 text-sm text-[#9BB6CE]">Latest recorded business operations.</p>
-            </div>
-            <Link href="/activity" className="rounded-xl border border-[#3B5C7B] px-4 py-2 text-sm font-medium text-[#9BD6F2] transition hover:bg-[#1B3A56]">View All Activity →</Link>
+        <section id="assistant" className="scroll-mt-8">
+          <div className="mb-5">
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#72C6E8]">Intelligent Operations</p>
+            <h2 className="mt-1 text-2xl font-semibold">AI Command Center</h2>
+            <p className="mt-2 text-sm text-[#91ACC5]">Your existing command interface, integrated into the CORE workspace.</p>
           </div>
-          {activityLoading ? (
-            <p className="py-6 text-center text-sm text-[#9BB6CE]">Loading recent activity...</p>
-          ) : activityError ? (
-            <p className="py-6 text-center text-sm text-[#E6B4A5]">Recent activity is temporarily unavailable.</p>
-          ) : recentActivity.length === 0 ? (
-            <p className="py-6 text-center text-sm text-[#9BB6CE]">No recent activity recorded.</p>
-          ) : (
-            <div className="divide-y divide-[#284663]">
-              {recentActivity.map((entry) => (
-                <div key={entry.id} className="flex flex-wrap items-center justify-between gap-3 py-4">
-                  <div>
-                    <p className="text-sm font-semibold">{entry.action.replaceAll(".", " ").replace(/\b\w/g, (letter) => letter.toUpperCase())}</p>
-                    <p className="mt-1 text-xs text-[#8EACC6]">{entry.module_key ?? "System"}</p>
-                  </div>
-                  <time dateTime={entry.created_at} className="text-xs text-[#8EACC6]">{new Date(entry.created_at).toLocaleString()}</time>
-                </div>
-              ))}
-            </div>
-          )}
+          <AICommandCenter
+            workspaceId={workspaceId}
+            onShowLiveOverview={() => panelLayout.show("liveBusinessOverview")}
+            renderPanels={commandPanels => (
+              <DashboardPanels
+                layout={panelLayout}
+                sections={{
+                  ...commandPanels,
+                  atAGlance,
+                  systemStatus,
+                  recentActivity: activityPanel,
+                }}
+              />
+            )}
+          />
         </section>
         <footer className="border-t border-[#244462] py-6 text-xs text-[#7797B2]">OPOSSUM CORE · Modular by Design · Built to Grow</footer>
       </div>

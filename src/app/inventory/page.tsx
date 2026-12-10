@@ -1,11 +1,19 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
+import { MaterialEntryContext } from "../estimate/materialEntryContext";
 import type { FormEvent } from "react";
 
-import Link from "next/link";
-
 import InventoryStockMovements from "@/components/InventoryStockMovements";
+import LiveStockByLocation from "@/components/inventory/LiveStockByLocation";
+import {
+  MetricCard,
+  ModuleHeader,
+  ModulePage,
+} from "@/components/ui/OpossumUI";
+import { getModuleDefinition } from "@/lib/config/modules";
+
+const moduleDefinition = getModuleDefinition("inventory");
 
 const STORAGE_KEY = "opossum-inventory-v1";
 const MOVEMENTS_STORAGE_KEY = "opossum-inventory-movements-v1";
@@ -495,12 +503,13 @@ const fieldClass =
 const labelClass = "text-sm font-medium text-[#D1E4F5]";
 
 const primaryButtonClass =
-  "inline-flex items-center justify-center rounded-xl bg-[#D88748] px-4 py-2.5 text-sm font-semibold text-[#071525] transition hover:bg-[#F0A86F] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F0A86F] disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex items-center justify-center rounded-xl bg-[#F2B86B] px-4 py-2.5 text-sm font-semibold text-[#071525] transition hover:bg-[#FFD09A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F2B86B] disabled:cursor-not-allowed disabled:opacity-50";
 
 const secondaryButtonClass =
   "inline-flex items-center justify-center rounded-xl border border-[#355979] bg-[#10263E] px-4 py-2.5 text-sm font-medium text-[#D5E9FB] transition hover:bg-[#183552]";
 
 export default function InventoryPage() {
+  const estimateEntry = useContext(MaterialEntryContext);
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [storageError, setStorageError] = useState<string | null>(null);
@@ -515,6 +524,10 @@ export default function InventoryPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<InventoryDraft>(createEmptyDraft);
   const [formError, setFormError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (estimateEntry) estimateEntry.dirty.current = JSON.stringify(draft) !== JSON.stringify(createEmptyDraft());
+  }, [draft, estimateEntry]);
 
   // Load and validate saved inventory without overwriting malformed data.
   useEffect(() => {
@@ -563,7 +576,7 @@ export default function InventoryPage() {
 
   // Save changes only after a successful initial load.
   useEffect(() => {
-    if (!loaded || storageError) {
+    if (estimateEntry || !loaded || storageError) {
       return;
     }
 
@@ -581,7 +594,7 @@ export default function InventoryPage() {
     );
   });
 }
-  }, [items, loaded, storageError]);
+  }, [items, loaded, storageError, estimateEntry]);
 
   const [customProfiles, setCustomProfiles] = useState<MaterialProfile[]>([]);
   const [profilesLoaded, setProfilesLoaded] = useState(false);
@@ -617,14 +630,14 @@ export default function InventoryPage() {
   }, []);
 
   useEffect(() => {
-    if (!profilesLoaded || profileStorageError) return;
+    if (estimateEntry || !profilesLoaded || profileStorageError) return;
     try {
       window.localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(customProfiles));
     } catch (error) {
       console.error("Could not save material profiles:", error);
       Promise.resolve().then(() => setProfileStorageError("Custom profiles could not be saved. Check browser storage availability."));
     }
-  }, [customProfiles, profilesLoaded, profileStorageError]);
+  }, [customProfiles, profilesLoaded, profileStorageError, estimateEntry]);
 
   const profiles = useMemo(() => [...MATERIAL_PROFILES, ...customProfiles], [customProfiles]);
   const selectedProfile = profiles.find((profile) => profile.id === draft.materialProfileId);
@@ -845,6 +858,17 @@ export default function InventoryPage() {
     (item) => getStockStatus(item) === "out"
   ).length;
 
+  useEffect(() => {
+    if (!loaded || storageError) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("from") !== "estimate" || url.searchParams.get("action") !== "create-material") return;
+    url.searchParams.delete("from");
+    url.searchParams.delete("action");
+    window.history.replaceState(window.history.state, "", url);
+    openNewItemForm();
+    requestAnimationFrame(() => document.getElementById("item-name")?.focus());
+  }, [loaded, storageError]);
+
   function openNewItemForm() {
     setEditingId(null);
     setDraft(createEmptyDraft());
@@ -988,6 +1012,20 @@ export default function InventoryPage() {
         updatedAt: now,
       };
 
+      if (estimateEntry) {
+        // The estimate may have stayed open while another inventory item was created.
+        try {
+          const stored = window.localStorage.getItem(STORAGE_KEY);
+          const current: unknown = stored === null ? [] : JSON.parse(stored);
+          if (!Array.isArray(current) || !current.every(isInventoryItem)) throw new Error("Invalid inventory catalog.");
+          window.localStorage.setItem(STORAGE_KEY, JSON.stringify([newItem, ...current]));
+        } catch {
+          setFormError("Could not save this material to the inventory catalog. Your entries are still here.");
+          return;
+        }
+        estimateEntry.onSaved(newItem.id, newItem.name);
+        return;
+      }
       setItems((current) => [newItem, ...current]);
     }
 
@@ -1060,34 +1098,13 @@ function deleteItem(item: InventoryItem) {
   }
 }
 
-  return (
-    <main className="min-h-screen bg-[#071525] px-4 py-8 text-[#E8F2FF] sm:px-8">
-      <div className="mx-auto max-w-[1600px] space-y-8">
-        {/* Same module-header layout as Projects; Inventory keeps its copper accent. */}
-        <header className="flex flex-wrap items-center justify-between gap-5 border-b border-[#244A6A] pb-7">
-          <div>
-            <Link
-              href="/"
-              className="text-sm font-medium text-[#9FC9EC] transition hover:text-white"
-            >
-              ← Back to CORE
-            </Link>
-            <p className="mt-6 text-xs font-semibold uppercase tracking-[0.23em] text-[#D88748]">
-              ◈ OPOSSUM CORE / MODULE 04
-            </p>
-            <h1 className="mt-2 text-4xl font-semibold tracking-tight text-white">
-              Inventory
-            </h1>
-            <p className="mt-3 max-w-2xl text-sm leading-6 text-[#A5BFD6]">
-              Materials, stock, suppliers, and inventory operations in one place.
-            </p>
-            <div className="mt-4 h-1 w-28 rounded-full bg-gradient-to-r from-[#D88748] to-transparent" />
-          </div>
-          <div className="flex flex-col items-start gap-3 sm:items-end">
-            <span className="inline-flex items-center gap-2 rounded-full border border-[#7B5A3B] bg-[#33271F] px-3 py-1 text-xs font-medium text-[#F5C99F]">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#D88748]" />
-              In development
-            </span>
+  const inventoryHeader = !estimateEntry && (
+      <>
+        <ModuleHeader
+          module={moduleDefinition}
+          actions={
+            <div className="flex flex-wrap gap-2">
+              <a href="/inventory/register" className={`${primaryButtonClass} px-5 py-3`}>+ Add Live Inventory Item</a>
             <button
               type="button"
               onClick={() => {
@@ -1102,10 +1119,11 @@ function deleteItem(item: InventoryItem) {
               disabled={!loaded || Boolean(storageError)}
               className={`${primaryButtonClass} px-5 py-3`}
             >
-              + Add Inventory Item
+              + Add Browser Item
             </button>
-          </div>
-        </header>
+            </div>
+          }
+        />
         {storageError && (
           <div
             role="alert"
@@ -1118,28 +1136,32 @@ function deleteItem(item: InventoryItem) {
 
         {/* Summary cards */}
         <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <SummaryCard
+          <MetricCard
             label="Inventory items"
-            value={String(items.length)}
+            value={items.length}
             detail="Unique recorded items"
+            color={moduleDefinition.color}
           />
 
-          <SummaryCard
+          <MetricCard
             label="Inventory value"
             value={formatCurrency(inventoryValue)}
-            detail="Quantity × unit cost"
+            detail="Quantity Ã— unit cost"
+            color={moduleDefinition.color}
           />
 
-          <SummaryCard
+          <MetricCard
             label="Low stock"
-            value={String(lowStockCount)}
+            value={lowStockCount}
             detail="At or below reorder level"
+            color={moduleDefinition.color}
           />
 
-          <SummaryCard
+          <MetricCard
             label="Out of stock"
-            value={String(outOfStockCount)}
+            value={outOfStockCount}
             detail="Quantity is zero"
+            color={moduleDefinition.color}
           />
         </section>
 
@@ -1190,7 +1212,7 @@ function deleteItem(item: InventoryItem) {
                 <h3 className="text-lg font-semibold text-white">
                   {editingProfileId ? "Edit custom material profile" : "Create a custom material profile"}
                 </h3>
-                <p className="mt-1 text-sm text-[#A9C3D9]">Use variables A-D in a mathematical formula. Only +, -, ×, ÷, and parentheses are permitted; no executable code.</p>
+                <p className="mt-1 text-sm text-[#A9C3D9]">Use variables A-D in a mathematical formula. Only +, -, Ã—, Ã·, and parentheses are permitted; no executable code.</p>
                 {editingProfileId && (
                   <p className="mt-2 text-xs leading-5 text-[#F5C99F]">
                     Editing preserves this profile&apos;s identity. Existing items keep their saved
@@ -1264,7 +1286,7 @@ function deleteItem(item: InventoryItem) {
               <p className="mt-1 text-sm text-[#A9C3D9]">
                 {loaded
                   ? `${filteredItems.length} of ${items.length} items`
-                  : "Loading inventory…"}
+                  : "Loading inventoryâ€¦"}
               </p>
             </div>
 
@@ -1281,7 +1303,7 @@ function deleteItem(item: InventoryItem) {
                 type="search"
                 value={searchTerm}
                 onChange={(event) => setSearchTerm(event.target.value)}
-                placeholder="Name, SKU, supplier, location…"
+                placeholder="Name, SKU, supplier, locationâ€¦"
                 className={fieldClass}
               />
             </div>
@@ -1332,8 +1354,10 @@ function deleteItem(item: InventoryItem) {
           </div>
         </section>
 
-        {/* Add/edit form */}
-        {showForm && (
+      </>
+  );
+
+  const itemEditor = (showForm || estimateEntry) && (
           <section
             id="inventory-item-editor"
             className="scroll-mt-8 rounded-2xl border border-[#294B6C] bg-[#0C2036] p-5 md:p-7"
@@ -1552,11 +1576,11 @@ function deleteItem(item: InventoryItem) {
                       onChange={(event) => selectMaterialProfile(event.target.value)}
                     >
                       <optgroup label="Standard profiles">
-                        {MATERIAL_PROFILES.map((profile) => <option key={profile.id} value={profile.id}>{profile.name} · {profile.outputUnit}</option>)}
+                        {MATERIAL_PROFILES.map((profile) => <option key={profile.id} value={profile.id}>{profile.name} &middot; {profile.outputUnit}</option>)}
                       </optgroup>
                       {customProfiles.length > 0 && (
                         <optgroup label="Your custom profiles">
-                          {customProfiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.name} · {profile.outputUnit}</option>)}
+                          {customProfiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.name} &middot; {profile.outputUnit}</option>)}
                         </optgroup>
                       )}
                     </select>
@@ -1644,7 +1668,7 @@ function deleteItem(item: InventoryItem) {
                   onChange={(event) =>
                     setDraft({ ...draft, notes: event.target.value })
                   }
-                  placeholder="Species, dimensions, finish, purchase details, or other notes…"
+                  placeholder="Species, dimensions, finish, purchase details, or other notes..."
                   className={fieldClass}
                 />
               </div>
@@ -1660,18 +1684,30 @@ function deleteItem(item: InventoryItem) {
                   {editingId ? "Save changes" : "Add item"}
                 </button>
 
-                <button
+                {!estimateEntry && <button
                   type="button"
                   onClick={closeForm}
                   className={secondaryButtonClass}
                 >
                   Cancel
-                </button>
+                </button>}
               </div>
             </form>
           </section>
-        )}
+  );
 
+  if (estimateEntry) {
+    if (storageError || profileStorageError) return <p role="alert">{storageError || profileStorageError}</p>;
+    if (!loaded || !profilesLoaded) return <p role="status">Loading Inventory…</p>;
+    return itemEditor;
+  }
+
+  return (
+    <ModulePage>
+      <div className="mx-auto max-w-[1600px] space-y-8">
+        {inventoryHeader}
+        <LiveStockByLocation />
+        {itemEditor}
         {/* Inventory list */}
         <section className="overflow-hidden rounded-2xl border border-[#294B6C] bg-[#0C2036]">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#294B6C] px-5 py-4">
@@ -1692,7 +1728,7 @@ function deleteItem(item: InventoryItem) {
 
           {!loaded ? (
             <div className="px-5 py-12 text-center text-sm text-[#A9C3D9]">
-              Loading inventory…
+              Loading inventoryâ€¦
             </div>
           ) : filteredItems.length === 0 ? (
             <div className="px-5 py-14 text-center">
@@ -1775,7 +1811,7 @@ function deleteItem(item: InventoryItem) {
                           )}
                           {item.material && (
                             <p className="mt-1 text-xs text-[#DDAA83]">
-                              {item.material.profileName} · originally {formatQuantity(item.material.calculatedTotal)} {item.material.outputUnit} / {item.material.pieces} piece(s)
+                              {item.material.profileName} Â· originally {formatQuantity(item.material.calculatedTotal)} {item.material.outputUnit} / {item.material.pieces} piece(s)
                             </p>
                           )}
                         </td>
@@ -1830,7 +1866,7 @@ function deleteItem(item: InventoryItem) {
                           )}
 
                           {!item.supplier && !item.location && (
-                            <span className="text-[#708CA5]">—</span>
+                            <span className="text-[#708CA5]">â€”</span>
                           )}
                         </td>
 
@@ -1909,26 +1945,6 @@ function deleteItem(item: InventoryItem) {
           planned for a later phase.
         </p>
       </div>
-    </main>
-  );
-}
-
-function SummaryCard({
-  label,
-  value,
-  detail,
-}: {
-  label: string;
-  value: string;
-  detail: string;
-}) {
-  return (
-    <div className="rounded-2xl border border-[#294B6C] bg-[#10263E] p-5 shadow-[inset_0_3px_0_rgba(216,135,72,0.50)]">
-      <p className="text-sm font-medium text-[#A9C3D9]">{label}</p>
-      <p className="mt-3 break-words text-3xl font-semibold tracking-tight text-white">
-        {value}
-      </p>
-      <p className="mt-2 text-xs text-[#8DAAC3]">{detail}</p>
-    </div>
+    </ModulePage>
   );
 }

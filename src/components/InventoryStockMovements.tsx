@@ -55,7 +55,7 @@ const inputClass =
 const labelClass = "text-sm font-medium text-[#BBD0E3]";
 
 const primaryButtonClass =
-  "inline-flex items-center justify-center rounded-xl bg-[#D88748] px-4 py-2.5 text-sm font-bold text-[#071525] transition hover:bg-[#F0A765] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F0A765] disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex items-center justify-center rounded-xl bg-[#F2B86B] px-4 py-2.5 text-sm font-bold text-[#071525] transition hover:bg-[#FFD09A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F2B86B] disabled:cursor-not-allowed disabled:opacity-50";
 
 const secondaryButtonClass =
   "inline-flex items-center justify-center rounded-xl border border-[#355979] bg-[#10263E] px-4 py-2.5 text-sm font-medium text-[#C7DCED] transition hover:bg-[#1B3957] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D88748]";
@@ -374,7 +374,7 @@ export default function InventoryStockMovements({
           <div key={stat.label} className="rounded-xl border border-[#294B6C] bg-[#10263E] px-4 py-3">
             <p className="text-xs font-medium text-[#A9C3D9]">{stat.label}</p>
             <p className="mt-1 text-2xl font-semibold" style={{ color: stat.color }}>
-              {loaded ? stat.count : "—"}
+              {loaded ? stat.count : "â€”"}
             </p>
           </div>
         ))}
@@ -411,7 +411,7 @@ export default function InventoryStockMovements({
                 <option value="">Select an item</option>
                 {items.map((item) => (
                   <option key={item.id} value={item.id}>
-                    {item.name} — {formatQuantity(item.quantity)} {item.unit}
+                    {item.name} â€” {formatQuantity(item.quantity)} {item.unit}
                   </option>
                 ))}
               </select>
@@ -555,11 +555,11 @@ export default function InventoryStockMovements({
       )}
 
       {!loaded ? (
-        <p className="p-6 text-sm text-[#A9C3D9]">Loading stock history…</p>
+        <p className="p-6 text-sm text-[#A9C3D9]">Loading stock historyâ€¦</p>
       ) : recentMovements.length === 0 ? (
         <div className="p-8 text-center sm:p-12">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-[#355979] bg-[#17334B] text-2xl text-[#D88748]">
-            ↕
+            â†•
           </div>
           <h3 className="mt-4 text-base font-semibold text-white">No stock movements recorded</h3>
           <p className="mx-auto mt-2 max-w-lg text-sm leading-6 text-[#A9C3D9]">
@@ -621,7 +621,7 @@ export default function InventoryStockMovements({
                     {!movement.supplier &&
                       typeof movement.purchaseUnitCost !== "number" &&
                       typeof movement.purchaseTotalCost !== "number" &&
-                      !movement.purchaseReference && <span className="text-[#7894AF]">—</span>}
+                      !movement.purchaseReference && <span className="text-[#7894AF]">â€”</span>}
                   </td>
                 </tr>
               ))}
@@ -636,7 +636,7 @@ export default function InventoryStockMovements({
             ? `Showing the 25 most recent of ${movements.length} movements.`
             : loaded
               ? `${movements.length} movement${movements.length === 1 ? "" : "s"} recorded.`
-              : "Loading history…"}
+              : "Loading historyâ€¦"}
         </span>
         <span>History is currently saved in this browser until PostgreSQL integration.</span>
       </div>

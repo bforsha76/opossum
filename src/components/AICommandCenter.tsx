@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
 import Link from "next/link";
 
 type Message = {
@@ -106,10 +106,23 @@ function generatePreviewResponse(prompt: string): string {
   );
 }
 
+export type CommandPanels = {
+  moduleContext: ReactNode;
+  liveBusinessOverview: ReactNode;
+  operationalInsights: ReactNode;
+  executiveSummary: ReactNode;
+};
+
 export default function AICommandCenter({
   workspaceId,
+  businessOverview,
+  renderPanels,
+  onShowLiveOverview,
 }: {
   workspaceId: string;
+  businessOverview?: ReactNode;
+  renderPanels?: (panels: CommandPanels) => ReactNode;
+  onShowLiveOverview?: () => void;
 }) {  const [messages, setMessages] = useState<Message[]>([
     {
       id: "welcome",
@@ -274,13 +287,6 @@ const executiveOperationalSummary =
           upcomingDeadlineTasks.length === 1 ? "task has" : "tasks have"
         } a deadline within the next 7 days.`
       : "No urgent, blocked, overdue, or upcoming deadline conditions were identified in the loaded task records.";
-  operationalPriority === "critical"
-    ? "Critical Attention Required"
-    : operationalPriority === "high"
-      ? "High Priority Attention"
-      : operationalPriority === "upcoming"
-        ? "Upcoming Deadlines"
-        : "Normal Operations";
 const selectedTasks =
   selectedTaskMetric === "outstanding"
     ? outstandingTasks
@@ -383,156 +389,8 @@ if (!controller.signal.aborted) {
     sendPrompt(draft);
   }
 
-  return (
-    <section id="assistant" className="mb-12">
-      <div className="overflow-hidden rounded-3xl border border-[#28577A] bg-gradient-to-br from-[#102B46] via-[#10263E] to-[#091C30] text-[#DCE6F0] shadow-[0_8px_32px_rgba(0,0,0,0.25)]">
-
-        {/* HEADER */}
-        <header className="flex flex-wrap items-start justify-between gap-5 border-b border-[#28577A] p-6 sm:p-8">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[#4D9995]">
-              Intelligence interface
-            </p>
-
-<h2 className="mt-3 text-3xl font-semibold tracking-tight text-white">
-  AI Command Center
-</h2>
-            <p className="mt-3 max-w-2xl text-sm leading-6 text-[#A7C4DC]">
-              A conversational workspace for exploring information,
-              coordinating business operations, and preparing actions
-              for your approval.
-            </p>
-          </div>
-
-          <span className="inline-flex items-center gap-2 rounded-full border border-[#38BDF8]/40 bg-[#123D63] px-3 py-2 text-xs font-semibold text-[#70D6FF]">
-            <span className="h-2 w-2 rounded-full bg-[#65B7C3]" />
-            Interactive preview
-          </span>
-        </header>
-
-        {/* MAIN CONTENT */}
-        <div className="grid gap-6 p-5 sm:p-8 xl:grid-cols-[minmax(0,1.7fr)_minmax(260px,0.8fr)]">
-
-          {/* CONVERSATION */}
-          <div className="min-w-0">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-<h3 className="text-sm font-semibold text-[#E8F2FF]">
-  Conversation
-</h3>
-<span className="text-xs font-medium text-[#91ACC5]">
-  Simulated responses
-</span>
-            </div>
-
-<div
-  aria-live="polite"
-  aria-label="Conversation messages"
-  className="flex max-h-[430px] min-h-[300px] flex-col gap-4 overflow-y-auto rounded-2xl border border-[#28577A] bg-[#08182B] p-4 shadow-[inset_0_0_24px_rgba(0,0,0,0.15)] sm:p-5"
->              {messages.map((message) => (
-                <div
-                  key={message.id}
-                  className={`flex ${
-                    message.role === "user"
-                      ? "justify-end"
-                      : "justify-start"
-                  }`}
-                >
-<div
-  className={`max-w-[95%] rounded-2xl px-4 py-3 transition-all duration-200 sm:max-w-[88%] ${
-    message.role === "user"
-      ? "border border-[#38BDF8]/40 bg-[#123D63] text-[#E8F6FF] shadow-[0_4px_18px_rgba(56,189,248,0.08)]"
-      : "border border-[#28577A] bg-[#102B46] text-[#DCEAF5] shadow-[0_4px_18px_rgba(0,0,0,0.15)]"
-  }`}
->                    <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.18em]">
-                      {message.role === "user"
-                        ? "You"
-                        : "Opossum preview"}
-                    </p>
-
-                    <p className="whitespace-pre-wrap text-sm leading-6">
-                      {message.content}
-                    </p>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* PROMPT INPUT */}
-            <form onSubmit={handleSubmit} className="mt-4">
-<label
-  htmlFor="ai-prompt"
-  className="mb-2 block text-sm font-medium text-[#E8F2FF]"
->
-  What would you like to explore?
-</label>
-<textarea
-  id="ai-prompt"
-  rows={3}
-  value={draft}
-  onChange={(event) => setDraft(event.target.value)}
-  placeholder="Ask about projects, inventory, knowledge, or your business..."
-  className="w-full resize-y rounded-2xl border border-[#28577A] bg-[#08182B] px-4 py-3 text-sm text-[#E8F6FF] outline-none transition-all duration-200 placeholder:text-[#7896B0] focus:border-[#38BDF8] focus:ring-2 focus:ring-[#38BDF8]/20 focus:shadow-[0_0_20px_rgba(56,189,248,0.12)]"
-/>
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-<p className="max-w-md text-xs leading-5 text-[#91ACC5]">
-  Preview only. Messages stay in this page&apos;s current
-  session and aren&apos;t sent to an AI service.
-</p>
-<button
-  type="submit"
-  disabled={!draft.trim()}
-  className="
-    rounded-xl
-    border border-[#38BDF8]/40
-    bg-gradient-to-r from-[#0284C7] to-[#38BDF8]
-    px-5 py-2.5
-    text-sm font-semibold text-white
-    shadow-[0_0_18px_rgba(56,189,248,0.2)]
-    transition-all duration-200
-    hover:from-[#0369A1] hover:to-[#0EA5E9]
-    hover:shadow-[0_0_24px_rgba(56,189,248,0.4)]
-    active:scale-[0.98]
-    disabled:cursor-not-allowed
-    disabled:opacity-40
-    disabled:shadow-none
-  "
->
-  Send prompt
-</button>              </div>
-            </form>
-          </div>
-
-          {/* RIGHT PANEL */}
-          {/* Using div instead of aside avoids global sidebar styling */}
-          <div className="min-w-0 space-y-6">
-
-            {/* SUGGESTED PROMPTS */}
-            <section>
-<h3 className="text-sm font-semibold text-[#E8F2FF]">
-  Try a prompt
-</h3>
-<p className="mt-1 text-xs leading-5 text-[#91ACC5]">
-  Choose a scenario to explore the interface.
-</p>
-              <div className="mt-3 space-y-2">
-                {suggestedPrompts.map((prompt) => (
-<button
-  key={prompt}
-  type="button"
-  onClick={() => sendPrompt(prompt)}
-  className="group flex w-full items-center justify-between gap-3 rounded-xl border border-[#28577A] bg-[#102B46] px-4 py-3 text-left text-sm text-[#DCEAF5] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#38BDF8] hover:bg-[#173B5C] hover:shadow-[0_4px_18px_rgba(56,189,248,0.12)]"
->                    <span>{prompt}</span>
-
-                    <span className="text-[#4D9995] transition group-hover:translate-x-0.5">
-                      ↗
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </section>
-
-            {/* MODULE CONTEXT */}
-            <section className="rounded-2xl border border-[#28577A] bg-[#0B2036] p-4 shadow-[inset_0_0_18px_rgba(56,189,248,0.04)]">
+  const moduleContext = (
+    <section className="rounded-2xl border border-[#28577A] bg-[#0B2036] p-4 shadow-[inset_0_0_18px_rgba(56,189,248,0.04)]">
               <h3 className="text-sm font-semibold text-[#E8F2FF]">
                 Module context
               </h3>
@@ -589,9 +447,10 @@ if (!controller.signal.aborted) {
                 ))}
               </div>
             </section>
+  );
 
-            {/* LIVE BUSINESS OVERVIEW */}
-<section className="rounded-2xl border border-[#28577A] bg-[#0B2036] p-4">
+  const liveBusinessOverview = (
+    <section className="rounded-2xl border border-[#28577A] bg-[#0B2036] p-4">
 
 {/* Live Business Overview Header */}
 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -781,8 +640,10 @@ if (!controller.signal.aborted) {
   </p>
 
 </section>
-{/* OPERATIONAL INSIGHTS */}
-<section className="rounded-2xl border border-[#28577A] bg-[#0B2036] p-4">
+  );
+
+  const operationalInsights = (
+    <section className="rounded-2xl border border-[#28577A] bg-[#0B2036] p-4">
 
   {/* Section Header */}
   <div className="flex flex-wrap items-center justify-between gap-3">
@@ -840,33 +701,6 @@ if (!controller.signal.aborted) {
     </div>
   </div>
 )}
-{/* Executive Operational Summary */}
-{!projectsLoading && !projectsError && (
-  <div className="mt-4 rounded-xl border border-[#28577A] bg-[#08182B] p-4">
-
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <h4 className="text-sm font-semibold text-[#E8F2FF]">
-        Executive Operational Summary
-      </h4>
-
-      <span className="rounded-full border border-[#38BDF8]/30 bg-[#123D63] px-2 py-1 text-[10px] font-semibold text-[#70D6FF]">
-        AUTOMATED SUMMARY
-      </span>
-    </div>
-
-    <p className="mt-3 text-sm leading-6 text-[#DCEAF5]">
-      {executiveOperationalSummary}
-    </p>
-
-    <div className="mt-4 border-t border-[#28577A] pt-3">
-      <p className="text-[11px] leading-5 text-[#7896B0]">
-        Generated automatically from loaded business records using
-        OPOSSUM's operational analysis rules.
-      </p>
-    </div>
-
-  </div>
-)}
   {/* Loading, Error, and Insights */}
   {projectsLoading ? (
     <p className="mt-4 text-xs text-[#91ACC5]">
@@ -919,6 +753,7 @@ if (!controller.signal.aborted) {
   <button
     type="button"
     onClick={() => {
+      onShowLiveOverview?.();
       setSelectedTaskMetric("overdue");
       window.setTimeout(() => taskDetailsRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
     }}
@@ -947,7 +782,201 @@ if (!controller.signal.aborted) {
     Read-only, rule-based analysis of loaded task records.
   </p>
 
-</section>{/* DESIGN PRINCIPLE */}
+</section>
+  );
+
+  const executiveSummary = (
+    <section className="rounded-2xl border border-[#28577A] bg-[#0B2036] p-4">
+
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <h4 className="text-sm font-semibold text-[#E8F2FF]">
+        Executive Operational Summary
+      </h4>
+
+      <span className="rounded-full border border-[#38BDF8]/30 bg-[#123D63] px-2 py-1 text-[10px] font-semibold text-[#70D6FF]">
+        AUTOMATED SUMMARY
+      </span>
+    </div>
+
+    <p className="mt-3 text-sm leading-6 text-[#DCEAF5]">
+      {projectsLoading ? "Analyzing business information…" : projectsError ? "Summary is temporarily unavailable." : executiveOperationalSummary}
+    </p>
+
+    <div className="mt-4 border-t border-[#28577A] pt-3">
+      <p className="text-[11px] leading-5 text-[#7896B0]">
+        Generated automatically from loaded business records using
+        OPOSSUM&apos;s operational analysis rules.
+      </p>
+    </div>
+
+  </section>
+  );
+
+  return (
+    <>
+    <section id={renderPanels ? undefined : "assistant"} className="mb-12">
+      <div className="overflow-hidden rounded-3xl border border-[#28577A] bg-gradient-to-br from-[#102B46] via-[#10263E] to-[#091C30] text-[#DCE6F0] shadow-[0_8px_32px_rgba(0,0,0,0.25)]">
+
+        {/* HEADER */}
+        <header className="flex flex-wrap items-start justify-between gap-5 border-b border-[#28577A] p-6 sm:p-8">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[#4D9995]">
+              Intelligence interface
+            </p>
+
+<h2 className="mt-3 text-3xl font-semibold tracking-tight text-white">
+  AI Command Center
+</h2>
+            <p className="mt-3 max-w-2xl text-sm leading-6 text-[#A7C4DC]">
+              A conversational workspace for exploring information,
+              coordinating business operations, and preparing actions
+              for your approval.
+            </p>
+          </div>
+
+          <span className="inline-flex items-center gap-2 rounded-full border border-[#38BDF8]/40 bg-[#123D63] px-3 py-2 text-xs font-semibold text-[#70D6FF]">
+            <span className="h-2 w-2 rounded-full bg-[#65B7C3]" />
+            Interactive preview
+          </span>
+        </header>
+
+        {/* MAIN CONTENT */}
+        <div className="grid gap-6 p-5 sm:p-8 xl:grid-cols-[minmax(0,1.7fr)_minmax(260px,0.8fr)]">
+
+          {/* CONVERSATION */}
+          <div className="min-w-0">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+<h3 className="text-sm font-semibold text-[#E8F2FF]">
+  Conversation
+</h3>
+<span className="text-xs font-medium text-[#91ACC5]">
+  Simulated responses
+</span>
+            </div>
+
+<div
+  aria-live="polite"
+  aria-label="Conversation messages"
+  className="flex max-h-[430px] min-h-[300px] flex-col gap-4 overflow-y-auto rounded-2xl border border-[#28577A] bg-[#08182B] p-4 shadow-[inset_0_0_24px_rgba(0,0,0,0.15)] sm:p-5"
+>              {messages.map((message) => (
+                <div
+                  key={message.id}
+                  className={`flex ${
+                    message.role === "user"
+                      ? "justify-end"
+                      : "justify-start"
+                  }`}
+                >
+<div
+  className={`max-w-[95%] rounded-2xl px-4 py-3 transition-all duration-200 sm:max-w-[88%] ${
+    message.role === "user"
+      ? "border border-[#38BDF8]/40 bg-[#123D63] text-[#E8F6FF] shadow-[0_4px_18px_rgba(56,189,248,0.08)]"
+      : "border border-[#28577A] bg-[#102B46] text-[#DCEAF5] shadow-[0_4px_18px_rgba(0,0,0,0.15)]"
+  }`}
+>                    <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.18em]">
+                      {message.role === "user"
+                        ? "You"
+                        : "Opossum preview"}
+                    </p>
+
+                    <p className="whitespace-pre-wrap text-sm leading-6">
+                      {message.content}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* PROMPT INPUT */}
+            <form onSubmit={handleSubmit} className="mt-4">
+<label
+  htmlFor="ai-prompt"
+  className="mb-2 block text-sm font-medium text-[#E8F2FF]"
+>
+  What would you like to explore?
+</label>
+<textarea
+  id="ai-prompt"
+  rows={3}
+  value={draft}
+  onChange={(event) => setDraft(event.target.value)}
+  placeholder="Ask about projects, inventory, knowledge, or your business..."
+  className="w-full resize-y rounded-2xl border border-[#28577A] bg-[#08182B] px-4 py-3 text-sm text-[#E8F6FF] outline-none transition-all duration-200 placeholder:text-[#7896B0] focus:border-[#38BDF8] focus:ring-2 focus:ring-[#38BDF8]/20 focus:shadow-[0_0_20px_rgba(56,189,248,0.12)]"
+/>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+<p className="max-w-md text-xs leading-5 text-[#91ACC5]">
+  Preview only. Messages stay in this page&apos;s current
+  session and aren&apos;t sent to an AI service.
+</p>
+<button
+  type="submit"
+  disabled={!draft.trim()}
+  className="
+    rounded-xl
+    border border-[#38BDF8]/40
+    bg-gradient-to-r from-[#0284C7] to-[#38BDF8]
+    px-5 py-2.5
+    text-sm font-semibold text-white
+    shadow-[0_0_18px_rgba(56,189,248,0.2)]
+    transition-all duration-200
+    hover:from-[#0369A1] hover:to-[#0EA5E9]
+    hover:shadow-[0_0_24px_rgba(56,189,248,0.4)]
+    active:scale-[0.98]
+    disabled:cursor-not-allowed
+    disabled:opacity-40
+    disabled:shadow-none
+  "
+>
+  Send prompt
+</button>              </div>
+            </form>
+
+            {/* LIVE CORE BUSINESS METRICS */}
+            {businessOverview && (
+              <div className="mt-6">
+                {businessOverview}
+              </div>
+            )}
+          </div>
+
+          {/* RIGHT PANEL */}
+          {/* Using div instead of aside avoids global sidebar styling */}
+          <div className="min-w-0 space-y-6">
+
+            {/* SUGGESTED PROMPTS */}
+            <section>
+<h3 className="text-sm font-semibold text-[#E8F2FF]">
+  Try a prompt
+</h3>
+<p className="mt-1 text-xs leading-5 text-[#91ACC5]">
+  Choose a scenario to explore the interface.
+</p>
+              <div className="mt-3 space-y-2">
+                {suggestedPrompts.map((prompt) => (
+<button
+  key={prompt}
+  type="button"
+  onClick={() => sendPrompt(prompt)}
+  className="group flex w-full items-center justify-between gap-3 rounded-xl border border-[#28577A] bg-[#102B46] px-4 py-3 text-left text-sm text-[#DCEAF5] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#38BDF8] hover:bg-[#173B5C] hover:shadow-[0_4px_18px_rgba(56,189,248,0.12)]"
+>                    <span>{prompt}</span>
+
+                    <span className="text-[#4D9995] transition group-hover:translate-x-0.5">
+                      ↗
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </section>
+
+            {!renderPanels && (
+              <>
+                {moduleContext}
+                {liveBusinessOverview}
+                {operationalInsights}
+                {executiveSummary}
+              </>
+            )}
+{/* DESIGN PRINCIPLE */}
 <section className="rounded-2xl border border-[#38BDF8]/30 bg-gradient-to-br from-[#123D63] to-[#0B2036] p-4 shadow-[inset_0_0_20px_rgba(56,189,248,0.05)]">
   <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#70D6FF]">
     Design principle
@@ -975,5 +1004,7 @@ if (!controller.signal.aborted) {
   </div>
 </footer>      </div>
     </section>
+    {renderPanels?.({ moduleContext, liveBusinessOverview, operationalInsights, executiveSummary })}
+    </>
   );
 }

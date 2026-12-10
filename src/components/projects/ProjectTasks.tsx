@@ -224,7 +224,7 @@ useEffect(() => {
       setSavingTask(false);
     }
   }}
-  className="rounded-xl bg-[#D88748] px-5 py-2 text-sm font-semibold text-[#263445] transition hover:bg-[#C47435] disabled:opacity-50"
+  className="rounded-xl bg-[#60A5FA] px-5 py-2 text-sm font-semibold text-[#071525] transition hover:bg-[#93C5FD] disabled:opacity-50"
 >
   {savingTask ? "Creating Task..." : "Create Task"}
 </button>
@@ -294,7 +294,7 @@ useEffect(() => {
 {editingTaskId === task.id && (
   <div className="mt-4 rounded-xl border border-[#CBD5E1] bg-[#EFF6FF] p-4">
     <h5 className="mb-4 font-semibold text-[#1E293B]">
-      Edit Task — {task.reference_number}
+      Edit Task â€” {task.reference_number}
     </h5>
 
     <div className="space-y-4">
@@ -449,7 +449,7 @@ useEffect(() => {
       setSavingTaskEdit(false);
     }
   }}
-  className="rounded-lg bg-[#D88748] px-4 py-2 text-sm font-semibold text-[#263445] transition hover:bg-[#C47435] disabled:opacity-50"
+  className="rounded-lg bg-[#60A5FA] px-4 py-2 text-sm font-semibold text-[#071525] transition hover:bg-[#93C5FD] disabled:opacity-50"
 >
   {savingTaskEdit ? "Saving Changes..." : "Save Changes"}
 </button>
