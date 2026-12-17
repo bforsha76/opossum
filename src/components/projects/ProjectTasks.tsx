@@ -294,7 +294,7 @@ useEffect(() => {
 {editingTaskId === task.id && (
   <div className="mt-4 rounded-xl border border-[#CBD5E1] bg-[#EFF6FF] p-4">
     <h5 className="mb-4 font-semibold text-[#1E293B]">
-      Edit Task â€” {task.reference_number}
+      Edit Task — {task.reference_number}
     </h5>
 
     <div className="space-y-4">

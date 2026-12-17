@@ -1,4 +1,7 @@
+import { parsePlan, type ProductionPlan } from "@/lib/estimates/production";
 import { NextRequest, NextResponse } from "next/server";
+import { parseEstimateJobDetails, type EstimateJobDetails } from "@/lib/estimates/jobDetails";
+import { hasLocalRequestOrigin } from "@/lib/localRequestOrigin";
 
 import { getSessionCookie } from "@/lib/auth/sessionCookies";
 import { validateSession } from "@/lib/auth/sessionService";
@@ -70,6 +73,8 @@ type EstimateLineInput = {
 };
 
 type EstimateInput = {
+  production: ProductionPlan;
+  jobDetails?: EstimateJobDetails;
   draftId?: string;
   workspaceId: string;
   estimateId?: string;
@@ -310,6 +315,8 @@ async function parseEstimateInput(input: Record<string, unknown>): Promise<Estim
     projectId,
     title,
     description,
+    production: parsePlan(input.production, lines.length, status==="reviewed"),
+    jobDetails: parseEstimateJobDetails(input.jobDetails),
     status,
     ...(validateWorkspaceId(input.draftId) ? { draftId: input.draftId } : {}),
     ...calculated,
@@ -321,7 +328,7 @@ async function parseEstimateInput(input: Record<string, unknown>): Promise<Estim
 
 function sameOrigin(request: NextRequest): boolean {
   const origin = request.headers.get("origin");
-  return origin === null || origin === request.nextUrl.origin;
+  return origin === null || hasLocalRequestOrigin(request, origin);
 }
 
 async function linkEstimateProject(client: import("pg").PoolClient, workspaceId: string, estimateId: string, projectId: string) {
@@ -386,14 +393,21 @@ async function replaceLineItems(
 async function captureRevision(
   client: import("pg").PoolClient,
   workspaceId: string,
-  estimateId: string
+  estimateId: string,
+  production: ProductionPlan,
+  jobDetails?: EstimateJobDetails
 ) {
   const result = await client.query(
     `INSERT INTO public.estimate_revisions (workspace_id, estimate_record_id, revision, snapshot)
-     SELECT s.workspace_id, s.id, s.revision::bigint, to_jsonb(s) - 'workspace_id'
+     SELECT s.workspace_id, s.id, s.revision::bigint,
+            (to_jsonb(s) - 'workspace_id') || jsonb_build_object('production',$4::jsonb,'jobDetails',coalesce($3::jsonb, (
+              SELECT h.snapshot->'jobDetails' FROM public.estimate_revisions h
+              WHERE (h.workspace_id,h.estimate_record_id)=(s.workspace_id,s.id)
+              ORDER BY h.revision DESC LIMIT 1
+            ), '{}'::jsonb))
      FROM public.estimate_snapshot_source s
      WHERE s.workspace_id = $1 AND s.id = $2`,
-    [workspaceId, estimateId]
+    [workspaceId, estimateId, jobDetails ? JSON.stringify(jobDetails) : null, JSON.stringify(production)]
   );
   if (result.rowCount !== 1) throw new Error("Estimate revision could not be captured.");
 }
@@ -461,6 +475,10 @@ export async function GET(request: NextRequest) {
           p.reference_number AS "projectReference",
           e.title,
           e.description,
+          (SELECT h.snapshot->'production' FROM public.estimate_revisions h
+           WHERE (h.workspace_id,h.estimate_record_id,h.revision)=(e.workspace_id,e.record_id,e.revision)) AS production,
+          (SELECT h.snapshot->'jobDetails' FROM public.estimate_revisions h
+           WHERE (h.workspace_id,h.estimate_record_id,h.revision)=(e.workspace_id,e.record_id,e.revision)) AS "jobDetails",
           e.status,
           e.overhead_percent::text AS "overheadPercent",
           e.markup_percent::text AS "markupPercent",
@@ -821,6 +839,15 @@ async function saveEstimate(request: NextRequest, updating: boolean) {
           throw new EstimateConflictError("This estimate changed in another session. Reload it before saving.");
         }
 
+        if (!("production" in raw)) {
+          const prior = await client.query(
+            `SELECT 1 FROM public.estimate_revisions WHERE workspace_id=$1 AND estimate_record_id=$2
+               AND revision=$3 AND snapshot ? 'production'
+               AND snapshot#>'{production,parts}' IS DISTINCT FROM $4::jsonb`,
+            [input.workspaceId,input.estimateId,input.expectedRevision,JSON.stringify(input.production.parts)]
+          );
+          if (prior.rowCount) throw new EstimateConflictError("Refresh Estimates before editing this component plan.");
+        }
         const previous = locked.rows[0];
         if (!("projectId" in raw)) {
           input.projectId = previous.project_record_id;
@@ -855,7 +882,7 @@ async function saveEstimate(request: NextRequest, updating: boolean) {
           }
         }
         await replaceLineItems(client, input, input.estimateId!);
-        await captureRevision(client, input.workspaceId, input.estimateId!);
+        await captureRevision(client, input.workspaceId, input.estimateId!, input.production, input.jobDetails);
         await client.query(
           `
             UPDATE public.opossum_records SET updated_at = clock_timestamp()
@@ -920,7 +947,7 @@ async function saveEstimate(request: NextRequest, updating: boolean) {
         await linkEstimateProject(client, input.workspaceId, estimateId, input.projectId);
       }
       await replaceLineItems(client, input, estimateId);
-      await captureRevision(client, input.workspaceId, estimateId);
+      await captureRevision(client, input.workspaceId, estimateId, input.production, input.jobDetails);
       await client.query(
         `
           INSERT INTO public.opossum_audit_log (

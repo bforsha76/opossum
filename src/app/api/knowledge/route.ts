@@ -589,7 +589,7 @@ function validateKnowledgeFields(input: Record<string, unknown>) {
     !title.trim() ||
     title.trim().length > 200
   ) {
-    return "Knowledge title must contain 1â€“200 characters.";
+    return "Knowledge title must contain 1–200 characters.";
   }
 
   if (
@@ -597,7 +597,7 @@ function validateKnowledgeFields(input: Record<string, unknown>) {
     !category.trim() ||
     category.trim().length > 100
   ) {
-    return "Knowledge category must contain 1â€“100 characters.";
+    return "Knowledge category must contain 1–100 characters.";
   }
 
   if (
@@ -638,7 +638,7 @@ async function parseBody(request: NextRequest) {
   }
 }
 
-// GET â€” Retrieve active Knowledge records.
+// GET — Retrieve active Knowledge records.
 export async function GET(request: NextRequest) {
   try {
     const session = await authenticate();
@@ -731,7 +731,7 @@ export async function GET(request: NextRequest) {
   }
 }
 
-// POST â€” Create a Knowledge record.
+// POST — Create a Knowledge record.
 export async function POST(request: NextRequest) {
   try {
 
@@ -951,7 +951,7 @@ const knowledge = await withTransaction(async (client) => {
   }
 }
 
-// PATCH â€” Update an active Knowledge record.
+// PATCH — Update an active Knowledge record.
 export async function PATCH(request: NextRequest) {
   try {
 

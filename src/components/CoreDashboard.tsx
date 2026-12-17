@@ -519,7 +519,7 @@ export default function CoreDashboard({ workspaceId, workspaceName, userId, logo
   {module.status}
 </span>
                 </div>
-                <h3 className="mt-5 text-lg font-semibold">{module.name}</h3>
+                <h3 className="mt-5 text-lg font-semibold" style={module.key === "maker" ? { color: module.color } : undefined}>{module.name}</h3>
                 <p className="mt-2 min-h-12 text-sm leading-6 text-[#9BB6CE]">{module.description}</p>
                 <div className="mt-5 flex items-center justify-between border-t border-[#284663] pt-4">
                   <span className="text-xs text-[#7595B0]">MODULE {module.code}</span>

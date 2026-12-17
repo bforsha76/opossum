@@ -1,6 +1,8 @@
 "use client";
+import {CatalogControls,useMaterialCatalog,displayMaterial} from "@/components/SharedMaterials";
 
 import { useContext, useEffect, useMemo, useState } from "react";
+import MaterialPricePicker from "../estimate/MaterialPricePicker";
 import { MaterialEntryContext } from "../estimate/materialEntryContext";
 import type { FormEvent } from "react";
 
@@ -12,6 +14,13 @@ import {
   ModulePage,
 } from "@/components/ui/OpossumUI";
 import { getModuleDefinition } from "@/lib/config/modules";
+
+import {
+  describeHardwood, describeHardwoodMaterial, hardwoodCuts, hardwoodGrades, hardwoodLocations, hardwoodSpecies, hardwoodThicknesses,
+} from "./register/hardwood";
+
+import StarterMaterialLibrary from "./StarterMaterialLibrary";
+import type { StarterMaterial } from "./starterMaterials";
 
 const moduleDefinition = getModuleDefinition("inventory");
 
@@ -362,6 +371,21 @@ function isCustomMaterialProfile(value: unknown): value is MaterialProfile {
   }
 }
 
+type HardwoodDraft = {
+  thickness: string;
+  species: string;
+  customSpecies: string;
+  grade: string;
+  cut: string;
+};
+
+const emptyHardwood: HardwoodDraft = { thickness: "", species: "", customSpecies: "", grade: "", cut: "" };
+
+function describeBrowserHardwood(specs: unknown, locationName: string, nameOverride = "") {
+  const location = hardwoodLocations.find(({ name }) => name === locationName);
+  return describeHardwood(specs, location?.code, nameOverride);
+}
+
 type InventoryItem = {
   id: string;
   name: string;
@@ -377,6 +401,8 @@ type InventoryItem = {
   createdAt: string;
   updatedAt: string;
   material?: MaterialSnapshot;
+  hardwood?: HardwoodDraft;
+  estimatedMaterial?: true;
 };
 
 type InventoryDraft = {
@@ -393,6 +419,8 @@ type InventoryDraft = {
   materialProfileId: string;
   pieces: string;
   dimensions: MeasurementValues;
+  hardwood: HardwoodDraft | null;
+  estimatedMaterial: boolean;
 };
 
 function createEmptyDraft(): InventoryDraft {
@@ -408,6 +436,8 @@ function createEmptyDraft(): InventoryDraft {
     location: "",
     notes: "",
     materialProfileId: "rough-lumber",
+    hardwood: null,
+    estimatedMaterial: false,
     pieces: "1",
     dimensions: emptyMeasurements(),
   };
@@ -510,7 +540,13 @@ const secondaryButtonClass =
 
 export default function InventoryPage() {
   const estimateEntry = useContext(MaterialEntryContext);
-  const [items, setItems] = useState<InventoryItem[]>([]);
+  const [localItems, setItems] = useState<InventoryItem[]>([]);
+  const sharedCatalog=useMaterialCatalog(estimateEntry?.workspaceId);
+  const [editVersion,setEditVersion]=useState<number>();
+  const items=useMemo<InventoryItem[]>(()=>[
+    ...localItems.filter(x=>!x.estimatedMaterial),
+    ...(sharedCatalog.data?.items??[]).filter(x=>!x.archived).map(displayMaterial).map(x=>x as InventoryItem)
+  ],[localItems,sharedCatalog.data]);
   const [loaded, setLoaded] = useState(false);
   const [storageError, setStorageError] = useState<string | null>(null);
 
@@ -583,7 +619,7 @@ export default function InventoryPage() {
     try {
       window.localStorage.setItem(
         STORAGE_KEY,
-        JSON.stringify(items)
+        JSON.stringify(localItems)
       );
  } catch (error) {
   console.error("Could not save Opossum inventory:", error);
@@ -594,7 +630,7 @@ export default function InventoryPage() {
     );
   });
 }
-  }, [items, loaded, storageError, estimateEntry]);
+  }, [localItems, loaded, storageError, estimateEntry]);
 
   const [customProfiles, setCustomProfiles] = useState<MaterialProfile[]>([]);
   const [profilesLoaded, setProfilesLoaded] = useState(false);
@@ -641,6 +677,18 @@ export default function InventoryPage() {
 
   const profiles = useMemo(() => [...MATERIAL_PROFILES, ...customProfiles], [customProfiles]);
   const selectedProfile = profiles.find((profile) => profile.id === draft.materialProfileId);
+  const hardwood = draft.hardwood;
+  const estimatedMaterial = Boolean(estimateEntry || draft.estimatedMaterial);
+  const hardwoodPreview = estimatedMaterial
+    ? describeHardwoodMaterial(hardwood, draft.name)
+    : describeBrowserHardwood(hardwood, draft.location, draft.name);
+  const priceBookSku = hardwood ? hardwoodPreview?.sku : draft.sku.trim();
+
+  function setHardwoodField(key: keyof HardwoodDraft, value: string) {
+    setDraft((current) => current.hardwood
+      ? { ...current, hardwood: { ...current.hardwood, [key]: value } }
+      : current);
+  }
   const calculation = useMemo(
     () => calculateMaterial(selectedProfile, draft.dimensions, draft.pieces),
     [selectedProfile, draft.dimensions, draft.pieces]
@@ -817,6 +865,7 @@ export default function InventoryPage() {
     const query = searchTerm.trim().toLowerCase();
 
     return items
+      .filter((item) => !item.estimatedMaterial)
       .filter((item) => {
         const matchesSearch =
           query.length === 0 ||
@@ -845,16 +894,18 @@ export default function InventoryPage() {
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [items, searchTerm, categoryFilter, stockFilter]);
 
-  const inventoryValue = items.reduce(
+  const benchStock = items.filter((item) => !item.estimatedMaterial);
+  const estimatedMaterials = items.filter((item) => item.estimatedMaterial);
+  const inventoryValue = benchStock.reduce(
     (total, item) => total + item.quantity * item.unitCost,
     0
   );
 
-  const lowStockCount = items.filter(
+  const lowStockCount = benchStock.filter(
     (item) => getStockStatus(item) === "low"
   ).length;
 
-  const outOfStockCount = items.filter(
+  const outOfStockCount = benchStock.filter(
     (item) => getStockStatus(item) === "out"
   ).length;
 
@@ -865,22 +916,53 @@ export default function InventoryPage() {
     url.searchParams.delete("from");
     url.searchParams.delete("action");
     window.history.replaceState(window.history.state, "", url);
-    openNewItemForm();
+    openNewItemForm(true);
     requestAnimationFrame(() => document.getElementById("item-name")?.focus());
   }, [loaded, storageError]);
 
-  function openNewItemForm() {
+  function openNewItemForm(forEstimate = false) {
     setEditingId(null);
-    setDraft(createEmptyDraft());
+    setDraft({ ...createEmptyDraft(), estimatedMaterial: forEstimate });
     setFormError(null);
     setShowForm(true);
   }
 
-  function openEditForm(item: InventoryItem) {
-    setEditingId(item.id);
+  function chooseStarterMaterial(material: StarterMaterial) {
+    const existing = estimatedMaterials.find(item => item.sku.trim().toUpperCase() === material.sku);
+    if (existing) {
+      if (estimateEntry) {
+        estimateEntry.onSaved(existing.id, existing.name);
+      } else {
+        openEditForm(existing);
+      }
+      return;
+    }
 
     setDraft({
-      name: item.name,
+      ...createEmptyDraft(),
+      estimatedMaterial: true,
+      name: material.hardwood ? "" : material.name,
+      sku: material.sku,
+      category: material.category,
+      unit: material.unit,
+      hardwood: material.hardwood,
+      unitCost: "",
+    });
+    setFormError(null);
+    requestAnimationFrame(() => document.getElementById("item-unit-cost")?.focus());
+  }
+
+  function openEditForm(item: InventoryItem) {
+    setEditVersion(sharedCatalog.data?.items.find(x=>x.id===item.id)?.revision);
+    setEditingId(item.id);
+    const generated = item.estimatedMaterial
+      ? describeHardwoodMaterial(item.hardwood)
+      : describeBrowserHardwood(item.hardwood, item.location);
+
+    setDraft({
+      name: item.name === generated?.description ? "" : item.name,
+      hardwood: generated && item.hardwood ? item.hardwood : null,
+      estimatedMaterial: item.estimatedMaterial === true,
       sku: item.sku,
       category: item.category,
       quantity: String(item.quantity),
@@ -913,23 +995,43 @@ export default function InventoryPage() {
     setFormError(null);
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
     if (storageError) {
       return;
     }
 
-    const name = draft.name.trim();
+    if (hardwood && !hardwoodPreview) {
+      setFormError(estimatedMaterial
+        ? "Choose a hardwood species, thickness, grade, and cut."
+        : "Choose a hardwood species, thickness, grade, cut, and storage location.");
+      return;
+    }
+    const name = hardwoodPreview?.name ?? draft.name.trim();
+    const sku = hardwoodPreview?.sku ?? draft.sku.trim();
+
+    if (sku && (estimatedMaterial || hardwoodPreview) && items.some((item) =>
+      item.id !== editingId && Boolean(item.estimatedMaterial) === estimatedMaterial && item.sku.trim().toUpperCase() === sku.toUpperCase()
+    )) {
+      setFormError("A material already uses this SKU. Select or edit the existing material.");
+      return;
+    }
 
     if (!name) {
       setFormError("Enter an item name.");
       return;
     }
 
-    const quantity = Number(draft.quantity);
+    if (estimatedMaterial && !draft.unitCost.trim()) {
+      setFormError("Enter the material's price per unit.");
+      return;
+    }
+
+    const quantity = estimatedMaterial ? 0 : Number(draft.quantity);
     const unitCost = Number(draft.unitCost);
-    const reorderLevel = Number(draft.reorderLevel);
+    const reorderLevel = estimatedMaterial ? 0 : Number(draft.reorderLevel);
+    const location = estimatedMaterial ? "" : draft.location.trim();
 
     if (
       !Number.isFinite(quantity) ||
@@ -946,7 +1048,7 @@ export default function InventoryPage() {
     }
 
     const anyDimensionsEntered = Boolean(
-      selectedProfile?.fields.some((field) => draft.dimensions[field.key].trim() !== "")
+      !estimatedMaterial && selectedProfile?.fields.some((field) => draft.dimensions[field.key].trim() !== "")
     );
     if (anyDimensionsEntered && (calculation.error || !calculation.result)) {
       setFormError(calculation.error ?? "Complete the material measurements or clear the entered dimensions.");
@@ -972,6 +1074,17 @@ export default function InventoryPage() {
 
     const now = new Date().toISOString();
 
+    if(estimatedMaterial){
+      if(!sharedCatalog.data){setFormError(sharedCatalog.error||"Wait for the shared catalog to load.");return;}
+      const id=editingId??crypto.randomUUID();
+      try{
+        await sharedCatalog.save(editingId?"edit":"create",[{id,name,sku,category:draft.category,unit:draft.unit,
+          unitCost,supplier:draft.supplier.trim(),notes:draft.notes.trim(),hardwood:hardwood??undefined,
+          revision:editingId?editVersion:undefined,estimatedMaterial:true}]);
+        if(estimateEntry)estimateEntry.onSaved(id,name);else closeForm();
+      }catch(e){setFormError(e instanceof Error?e.message:"Catalog save failed.");}
+      return;
+    }
     if (editingId) {
       setItems((current) =>
         current.map((item) =>
@@ -979,14 +1092,16 @@ export default function InventoryPage() {
             ? {
                 ...item,
                 name,
-                sku: draft.sku.trim(),
+                sku,
+                hardwood: hardwood ?? undefined,
                 category: draft.category,
                 quantity,
                 unit: draft.unit,
                 unitCost,
                 reorderLevel,
                 supplier: draft.supplier.trim(),
-                location: draft.location.trim(),
+                location,
+                estimatedMaterial: estimatedMaterial ? true : undefined,
                 notes: draft.notes.trim(),
                 material,
                 updatedAt: now,
@@ -998,34 +1113,23 @@ export default function InventoryPage() {
       const newItem: InventoryItem = {
         id: crypto.randomUUID(),
         name,
-        sku: draft.sku.trim(),
+        sku,
+        hardwood: hardwood ?? undefined,
         category: draft.category,
         quantity,
         unit: draft.unit,
         unitCost,
         reorderLevel,
         supplier: draft.supplier.trim(),
-        location: draft.location.trim(),
+        location,
+        estimatedMaterial: estimatedMaterial ? true : undefined,
         notes: draft.notes.trim(),
         material,
         createdAt: now,
         updatedAt: now,
       };
 
-      if (estimateEntry) {
-        // The estimate may have stayed open while another inventory item was created.
-        try {
-          const stored = window.localStorage.getItem(STORAGE_KEY);
-          const current: unknown = stored === null ? [] : JSON.parse(stored);
-          if (!Array.isArray(current) || !current.every(isInventoryItem)) throw new Error("Invalid inventory catalog.");
-          window.localStorage.setItem(STORAGE_KEY, JSON.stringify([newItem, ...current]));
-        } catch {
-          setFormError("Could not save this material to the inventory catalog. Your entries are still here.");
-          return;
-        }
-        estimateEntry.onSaved(newItem.id, newItem.name);
-        return;
-      }
+
       setItems((current) => [newItem, ...current]);
     }
 
@@ -1033,6 +1137,12 @@ export default function InventoryPage() {
   }
 
 function deleteItem(item: InventoryItem) {
+  if(item.estimatedMaterial){
+    if(window.confirm("Archive "+item.name+" for this workspace? Existing estimates will keep their saved details.")){
+      void sharedCatalog.save("archive",[item]).then(()=>{if(editingId===item.id)closeForm()}).catch(e=>window.alert(e.message));
+    }
+    return;
+  }
   // Protect historical stock movements from being orphaned.
   try {
     const savedMovementData = window.localStorage.getItem(
@@ -1108,7 +1218,7 @@ function deleteItem(item: InventoryItem) {
             <button
               type="button"
               onClick={() => {
-                openNewItemForm();
+                openNewItemForm(true);
                 window.requestAnimationFrame(() => {
                   document.getElementById("inventory-item-editor")?.scrollIntoView({
                     behavior: "smooth",
@@ -1119,7 +1229,7 @@ function deleteItem(item: InventoryItem) {
               disabled={!loaded || Boolean(storageError)}
               className={`${primaryButtonClass} px-5 py-3`}
             >
-              + Add Browser Item
+              + Add Estimated Material
             </button>
             </div>
           }
@@ -1137,8 +1247,8 @@ function deleteItem(item: InventoryItem) {
         {/* Summary cards */}
         <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <MetricCard
-            label="Inventory items"
-            value={items.length}
+            label="Browser stock items"
+            value={benchStock.length}
             detail="Unique recorded items"
             color={moduleDefinition.color}
           />
@@ -1146,7 +1256,7 @@ function deleteItem(item: InventoryItem) {
           <MetricCard
             label="Inventory value"
             value={formatCurrency(inventoryValue)}
-            detail="Quantity Ã— unit cost"
+            detail="Quantity × unit cost"
             color={moduleDefinition.color}
           />
 
@@ -1212,7 +1322,7 @@ function deleteItem(item: InventoryItem) {
                 <h3 className="text-lg font-semibold text-white">
                   {editingProfileId ? "Edit custom material profile" : "Create a custom material profile"}
                 </h3>
-                <p className="mt-1 text-sm text-[#A9C3D9]">Use variables A-D in a mathematical formula. Only +, -, Ã—, Ã·, and parentheses are permitted; no executable code.</p>
+                <p className="mt-1 text-sm text-[#A9C3D9]">Use variables A-D in a mathematical formula. Only +, -, ×, ÷, and parentheses are permitted; no executable code.</p>
                 {editingProfileId && (
                   <p className="mt-2 text-xs leading-5 text-[#F5C99F]">
                     Editing preserves this profile&apos;s identity. Existing items keep their saved
@@ -1285,8 +1395,8 @@ function deleteItem(item: InventoryItem) {
               </h2>
               <p className="mt-1 text-sm text-[#A9C3D9]">
                 {loaded
-                  ? `${filteredItems.length} of ${items.length} items`
-                  : "Loading inventoryâ€¦"}
+                  ? `${filteredItems.length} of ${benchStock.length} items`
+                  : "Loading inventory…"}
               </p>
             </div>
 
@@ -1303,7 +1413,7 @@ function deleteItem(item: InventoryItem) {
                 type="search"
                 value={searchTerm}
                 onChange={(event) => setSearchTerm(event.target.value)}
-                placeholder="Name, SKU, supplier, locationâ€¦"
+                placeholder="Name, SKU, supplier, location…"
                 className={fieldClass}
               />
             </div>
@@ -1368,46 +1478,112 @@ function deleteItem(item: InventoryItem) {
               </p>
 
               <h2 className="mt-2 text-xl font-semibold text-[#E8F2FF]">
-                {editingId ? "Edit inventory item" : "Add inventory item"}
+                {estimatedMaterial ? (editingId ? "Edit estimated material" : "Add estimated material") : (editingId ? "Edit stock item" : "Add bench stock")}
               </h2>
 
               <p className="mt-2 text-sm leading-6 text-[#A9C3D9]">
-                Record the item and its cost. Use the dimensional calculator below when the quantity is based on measured material.
+                {estimatedMaterial
+                  ? "Save a material and its unit cost for quoting. Enter the quantity needed on the estimate."
+                  : "Record the stock quantity, location, and cost."}
               </p>
             </div>
 
+            {estimatedMaterial && !editingId && <div className="mb-5">
+              <StarterMaterialLibrary onSelect={chooseStarterMaterial} />
+            </div>}
             <form onSubmit={handleSubmit} className="space-y-6">
+              {estimatedMaterial&&<p role="status" className="text-sm text-[#B9D4EE]">{sharedCatalog.error||(sharedCatalog.busy?"Saving…":!sharedCatalog.data?"Loading shared catalog…":!sharedCatalog.data.manage?"Owner or admin access is needed to save materials.":editingId?"Changes are shared. Create a new material to change the SKU or unit.":"Saved to this workspace. Blank SKUs are generated automatically.")}</p>}
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <label className={labelClass}>
+                  Item type
+                  <select className={fieldClass} value={hardwood ? "hardwood" : "standard"} onChange={(event) => {
+                    const useHardwood = event.target.value === "hardwood";
+                    setDraft((current) => ({
+                      ...current,
+                      hardwood: useHardwood ? { ...emptyHardwood } : null,
+                      name: current.name || hardwoodPreview?.name || "",
+                      sku: hardwoodPreview?.sku ?? current.sku,
+                    }));
+                    setFormError(null);
+                  }}>
+                    <option value="standard">Standard inventory item</option>
+                    <option value="hardwood">Hardwood lumber</option>
+                  </select>
+                </label>
+                {hardwood && <>
+                  <label className={labelClass}>
+                    Wood species
+                    <select className={fieldClass} required value={hardwood.species}
+                      onChange={(event) => setHardwoodField("species", event.target.value)}>
+                      <option value="" disabled>Choose species</option>
+                      {hardwoodSpecies.map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+                      <option value="other">Other (type a species)</option>
+                    </select>
+                  </label>
+                  {hardwood.species === "other" && <label className={labelClass}>
+                    Custom species
+                    <input className={fieldClass} required maxLength={80} value={hardwood.customSpecies}
+                      onChange={(event) => setHardwoodField("customSpecies", event.target.value)} />
+                  </label>}
+                  <label className={labelClass}>
+                    Raw thickness
+                    <select className={fieldClass} required value={hardwood.thickness}
+                      onChange={(event) => setHardwoodField("thickness", event.target.value)}>
+                      <option value="" disabled>Choose thickness</option>
+                      {hardwoodThicknesses.map((value) => <option key={value}>{value}</option>)}
+                    </select>
+                  </label>
+                  <label className={labelClass}>
+                    Grade
+                    <select className={fieldClass} required value={hardwood.grade}
+                      onChange={(event) => setHardwoodField("grade", event.target.value)}>
+                      <option value="" disabled>Choose grade</option>
+                      {hardwoodGrades.map(({ code, label }) => <option key={code} value={code}>{label}</option>)}
+                    </select>
+                  </label>
+                  <label className={labelClass}>
+                    Cut
+                    <select className={fieldClass} required value={hardwood.cut}
+                      onChange={(event) => setHardwoodField("cut", event.target.value)}>
+                      <option value="" disabled>Choose cut</option>
+                      {hardwoodCuts.map(({ code, label }) => <option key={code} value={code}>{label}</option>)}
+                    </select>
+                  </label>
+                </>}
                 <div>
                   <label htmlFor="item-name" className={labelClass}>
-                    Item name *
+                    {hardwood ? "Item name override (optional)" : "Item name *"}
                   </label>
 
                   <input
                     id="item-name"
-                    required
+                    required={!hardwood}
                     autoFocus
                     value={draft.name}
                     onChange={(event) =>
                       setDraft({ ...draft, name: event.target.value })
                     }
-                    placeholder="e.g. Cedar elm slab"
+                    placeholder={hardwood ? hardwoodPreview?.description ?? "Generated from selections" : "e.g. Cedar elm slab"}
                     className={fieldClass}
                   />
+                  {hardwoodPreview && draft.name.trim() && (
+                    <p className="mt-1.5 text-xs text-[#8DAAC3]">{hardwoodPreview.description}</p>
+                  )}
                 </div>
 
                 <div>
                   <label htmlFor="item-sku" className={labelClass}>
-                    SKU / Item code
+                    {hardwood ? "Generated SKU" : "SKU / Item code"}
                   </label>
 
                   <input
                     id="item-sku"
-                    value={draft.sku}
+                    readOnly={Boolean(hardwood)}
+                    value={hardwood ? hardwoodPreview?.sku ?? "" : draft.sku}
                     onChange={(event) =>
                       setDraft({ ...draft, sku: event.target.value })
                     }
-                    placeholder="e.g. LUM-001"
+                    placeholder={hardwood ? "Complete the hardwood selections" : "e.g. LUM-001"}
                     className={fieldClass}
                   />
                 </div>
@@ -1436,7 +1612,7 @@ function deleteItem(item: InventoryItem) {
                   </select>
                 </div>
 
-                <div>
+                {!estimatedMaterial && <div>
                   <label htmlFor="item-quantity" className={labelClass}>
                     Quantity on hand *
                   </label>
@@ -1453,7 +1629,7 @@ function deleteItem(item: InventoryItem) {
                     }
                     className={fieldClass}
                   />
-                </div>
+                </div>}
 
                 <div>
                   <label htmlFor="item-unit" className={labelClass}>
@@ -1496,9 +1672,19 @@ function deleteItem(item: InventoryItem) {
                     }
                     className={fieldClass}
                   />
+                  {estimateEntry && priceBookSku && <div className="mt-2">
+                    <MaterialPricePicker key={JSON.stringify([estimateEntry.workspaceId, priceBookSku, draft.unit])}
+                      workspaceId={estimateEntry.workspaceId}
+                      material={{ sku: priceBookSku, unit: draft.unit, unitCost: Number(draft.unitCost) }}
+                      disabled={false} fillPrice onAdd={(price, supplier) => {
+                        if (price !== undefined) {
+                          setDraft(current => ({ ...current, unitCost: price, supplier: supplier ?? current.supplier }));
+                        }
+                      }} />
+                  </div>}
                 </div>
 
-                <div>
+                {!estimatedMaterial && <div>
                   <label htmlFor="item-reorder" className={labelClass}>
                     Reorder level
                   </label>
@@ -1522,7 +1708,7 @@ function deleteItem(item: InventoryItem) {
                   <p className="mt-1.5 text-xs text-[#8DAAC3]">
                     Receive a low-stock warning at or below this quantity.
                   </p>
-                </div>
+                </div>}
 
                 <div>
                   <label htmlFor="item-supplier" className={labelClass}>
@@ -1540,12 +1726,19 @@ function deleteItem(item: InventoryItem) {
                   />
                 </div>
 
-                <div>
+                {!estimatedMaterial && <div>
                   <label htmlFor="item-location" className={labelClass}>
                     Storage location
                   </label>
 
-                  <input
+                  {hardwood ? (
+                    <select id="item-location" className={fieldClass} required
+                      value={hardwoodLocations.some(({ name }) => name === draft.location) ? draft.location : ""}
+                      onChange={(event) => setDraft({ ...draft, location: event.target.value })}>
+                      <option value="" disabled>Choose location</option>
+                      {hardwoodLocations.map(({ code, name }) => <option key={code} value={name}>{name}</option>)}
+                    </select>
+                  ) : <input
                     id="item-location"
                     value={draft.location}
                     onChange={(event) =>
@@ -1553,12 +1746,11 @@ function deleteItem(item: InventoryItem) {
                     }
                     placeholder="e.g. Lumber rack A"
                     className={fieldClass}
-                  />
-                </div>
+                  />}
+                </div>}
               </div>
 
-              {/* A calculator preview never changes on-hand stock until the user applies it. */}
-              <section className="rounded-xl border border-[#355979] bg-[#091B2D] p-4 sm:p-5" aria-label="Material specifications and calculator">
+              {!estimatedMaterial && <section className="rounded-xl border border-[#355979] bg-[#091B2D] p-4 sm:p-5" aria-label="Material specifications and calculator">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#D88748]">Measurement engine</p>
@@ -1654,7 +1846,7 @@ function deleteItem(item: InventoryItem) {
                 {selectedProfile && selectedProfile.fields.length === 0 && (
                   <p className="mt-4 rounded-xl border border-[#294B6C] bg-[#10263E] p-4 text-sm text-[#A9C3D9]">This profile uses manual inventory quantities. Select the appropriate unit and enter Quantity on hand above.</p>
                 )}
-              </section>
+              </section>}
 
               <div>
                 <label htmlFor="item-notes" className={labelClass}>
@@ -1681,7 +1873,7 @@ function deleteItem(item: InventoryItem) {
 
               <div className="flex flex-wrap gap-3 border-t border-[#294B6C] pt-5">
                 <button type="submit" className={primaryButtonClass}>
-                  {editingId ? "Save changes" : "Add item"}
+                  {editingId ? "Save changes" : estimatedMaterial ? "Save estimated material" : "Add bench stock"}
                 </button>
 
                 {!estimateEntry && <button
@@ -1708,8 +1900,41 @@ function deleteItem(item: InventoryItem) {
         {inventoryHeader}
         <LiveStockByLocation />
         {itemEditor}
-        {/* Inventory list */}
+        <section className="space-y-3 rounded-2xl border border-[#294B6C] bg-[#0C2036] p-5">
+          <h2 className="text-xl font-semibold">Estimate Materials</h2>
+          <CatalogControls key={sharedCatalog.data?.workspaceId} catalog={sharedCatalog} local={localItems}/>
+          <p className="text-sm text-[#A9C3D9]">Open Add Estimated Material to browse the starter library or add your own material.</p>
+          {!estimatedMaterials.length && <p className="text-sm text-[#A9C3D9]">No active shared materials.</p>}
+          {estimatedMaterials.length > 0 && <ul className="divide-y divide-[#244A6A]">
+            {estimatedMaterials.map((item) => (
+              <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <div>
+                  <p className="font-medium">{item.name}</p>
+                  <p className="text-sm text-[#A9C3D9]">
+                    {[item.sku, item.supplier, `${formatCurrency(item.unitCost)} / ${item.unit}`].filter(Boolean).join(" · ")}
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <button type="button" className={secondaryButtonClass} onClick={() => {
+                    openEditForm(item);
+                    requestAnimationFrame(() => document.getElementById("inventory-item-editor")?.scrollIntoView());
+                  }} disabled={Boolean(storageError)} aria-label={`Edit ${item.name}`}>Edit</button>
+                  <button type="button" className={secondaryButtonClass} onClick={() => deleteItem(item)}
+                    disabled={Boolean(storageError)} aria-label={`Archive ${item.name}`}>Archive</button>
+                </div>
+              </li>
+            ))}
+          </ul>}
+        </section>
+        {/* Browser stock list */}
         <section className="overflow-hidden rounded-2xl border border-[#294B6C] bg-[#0C2036]">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#294B6C] px-5 py-3">
+            <h2 className="text-xl font-semibold">Browser Stock</h2>
+            <button type="button" className={secondaryButtonClass} disabled={!loaded || Boolean(storageError)} onClick={() => {
+              openNewItemForm();
+              requestAnimationFrame(() => document.getElementById("inventory-item-editor")?.scrollIntoView());
+            }}>+ Add Bench Stock</button>
+          </div>
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#294B6C] px-5 py-4">
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#D88748]">
@@ -1728,7 +1953,7 @@ function deleteItem(item: InventoryItem) {
 
           {!loaded ? (
             <div className="px-5 py-12 text-center text-sm text-[#A9C3D9]">
-              Loading inventoryâ€¦
+              Loading inventory…
             </div>
           ) : filteredItems.length === 0 ? (
             <div className="px-5 py-14 text-center">
@@ -1737,21 +1962,21 @@ function deleteItem(item: InventoryItem) {
               </div>
 
               <h3 className="mt-4 text-lg font-semibold text-[#E8F2FF]">
-                {items.length === 0
+                {benchStock.length === 0
                   ? "Your inventory starts here"
                   : "No matching items"}
               </h3>
 
               <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-[#A9C3D9]">
-                {items.length === 0
+                {benchStock.length === 0
                   ? "Add your first material, supply, or finished product to start tracking what you have in the shop."
                   : "Try changing the search term or filters to find the items you are looking for."}
               </p>
 
-              {items.length === 0 && !storageError && (
+              {benchStock.length === 0 && !storageError && (
                 <button
                   type="button"
-                  onClick={openNewItemForm}
+                  onClick={() => openNewItemForm()}
                   className={`${primaryButtonClass} mt-5`}
                 >
                   Add your first item
@@ -1811,7 +2036,7 @@ function deleteItem(item: InventoryItem) {
                           )}
                           {item.material && (
                             <p className="mt-1 text-xs text-[#DDAA83]">
-                              {item.material.profileName} Â· originally {formatQuantity(item.material.calculatedTotal)} {item.material.outputUnit} / {item.material.pieces} piece(s)
+                              {item.material.profileName} · originally {formatQuantity(item.material.calculatedTotal)} {item.material.outputUnit} / {item.material.pieces} piece(s)
                             </p>
                           )}
                         </td>
@@ -1866,7 +2091,7 @@ function deleteItem(item: InventoryItem) {
                           )}
 
                           {!item.supplier && !item.location && (
-                            <span className="text-[#708CA5]">â€”</span>
+                            <span className="text-[#708CA5]">—</span>
                           )}
                         </td>
 
@@ -1901,7 +2126,7 @@ function deleteItem(item: InventoryItem) {
             </div>
           )}
 
-          {loaded && items.length > 0 && (
+          {loaded && benchStock.length > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#294B6C] px-5 py-3 text-xs text-[#8DAAC3]">
               <span>
                 Inventory is stored locally in this browser.
@@ -1916,7 +2141,7 @@ function deleteItem(item: InventoryItem) {
         </section>
         {/* Stock movements remain in the existing component, including purchase details and transaction history. */}
         <InventoryStockMovements
-  items={items.map((item) => ({
+  items={benchStock.map((item) => ({
     id: item.id,
     name: item.name,
     quantity: item.quantity,
@@ -1926,7 +2151,7 @@ function deleteItem(item: InventoryItem) {
   onAdjustStock={(itemId, newQuantity) => {
     setItems((current) =>
       current.map((item) =>
-        item.id === itemId
+        item.id === itemId && !item.estimatedMaterial
           ? {
               ...item,
               quantity: newQuantity,
@@ -1939,12 +2164,11 @@ function deleteItem(item: InventoryItem) {
 />
 
         <p className="text-xs leading-5 text-[#8DAAC3]">
-          Inventory value is an estimate based on recorded quantities and costs.
-          This preview stores inventory and stock movement history in this browser;
-          PostgreSQL integration, purchase orders, and accounting adjustments are
-          planned for a later phase.
+          Browser Stock value uses the recorded on-hand quantities and unit costs.
         </p>
       </div>
     </ModulePage>
   );
 }
+
+// Workspace material catalog 063

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import ModuleShortcuts,{moduleKeys} from "./ModuleShortcuts";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 
@@ -47,7 +48,7 @@ export default function OpossumSidebar() {
         ☰
       </button>
 
-      <Link href="/" aria-label="OPOSSUM Core home" className="mb-6 block">
+      <Link href="/" {...moduleKeys("/","Core Dashboard")} aria-label="OPOSSUM Core home" className="mb-6 block">
         <div className={collapsed ? "md:hidden" : ""}><OpossumBrand subtitle="" /></div>
         {collapsed && <span aria-hidden="true" className="hidden text-center font-semibold text-[#76C7FF] md:block">OP</span>}
       </Link>
@@ -60,7 +61,7 @@ export default function OpossumSidebar() {
             <Link
               key={module.href}
               href={module.href}
-              title={module.name}
+              {...moduleKeys(module.href,module.name)}
               aria-label={module.name}
               aria-current={active ? "page" : undefined}
               className={`flex min-w-0 items-center gap-3 rounded-xl py-2.5 text-sm transition hover:bg-[#294A70] ${collapsed ? "px-3 md:justify-center md:px-0" : "px-3"} ${active ? "bg-[#173B5C]" : ""}`}
@@ -72,6 +73,7 @@ export default function OpossumSidebar() {
           );
         })}
       </nav>
+      <ModuleShortcuts collapsed={collapsed} path={pathname}/>
 
       <div className={`mt-5 border-t border-[#294A70] pt-3 ${collapsed ? "md:hidden" : ""}`}>
         <SectionTitle title="Notifications" expanded={showNotifications} onClick={() => setShowNotifications(!showNotifications)} />
@@ -90,3 +92,5 @@ export default function OpossumSidebar() {
     </aside>
   );
 }
+
+// OPOSSUM module shortcuts v1

@@ -4,6 +4,7 @@ import { ProjectEstimateAwards } from "@/components/EstimateAward";
 import ProjectMaterials from "@/components/projects/ProjectMaterials";
 
 import Link from "next/link";
+import { overall, type Card as WorkflowCard } from "@/components/projects/ChecklistBoard";
 import RelatedKnowledgePanel from "./RelatedKnowledgePanel";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -200,14 +201,14 @@ function MilestonesPanel({
             const percent = count ? Math.round(completed / count * 100) : 0;
             return <article key={m.id} className="rounded-xl border border-[#36516B] bg-[#193653] p-5 transition-colors hover:border-[#60A5FA]">
               <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0"><p className="text-xs font-semibold text-[#93C5FD]">{m.reference_number} Â· Sequence {m.sort_order}</p>
+                <div className="min-w-0"><p className="text-xs font-semibold text-[#93C5FD]">{m.reference_number} · Sequence {m.sort_order}</p>
                   <h3 className="mt-2 break-words text-lg font-semibold">{m.name}</h3>
                   {m.description && <p className="mt-2 whitespace-pre-wrap text-sm text-[#B6C7DA]">{m.description}</p>}</div>
-                <button type="button" onClick={() => startEdit(m)} disabled={!canManageProjects || saving} className="rounded-lg border border-[#365B80] bg-[#142D48] px-3 py-2 text-sm text-[#BFDBFE] hover:bg-[#1B3856]">Edit</button>
+                <button type="button" onClick={() => startEdit(m)} disabled={!canManageProjects || saving || m.description?.startsWith("Managed by Project Kanban")} className="rounded-lg border border-[#365B80] bg-[#142D48] px-3 py-2 text-sm text-[#BFDBFE] hover:bg-[#1B3856]">Edit</button>
               </div>
               <div className="mt-4 flex flex-wrap items-center gap-4 text-sm">
                 <label className="flex items-center gap-2">Status
-                  <select value={m.status} disabled={!canManageProjects || saving} onChange={(e) => void updateStatus(m, e.target.value as MilestoneStatus)}
+                  <select value={m.status} disabled={!canManageProjects || saving || m.description?.startsWith("Managed by Project Kanban")} onChange={(e) => void updateStatus(m, e.target.value as MilestoneStatus)}
                     className="rounded-lg border border-[#36516B] bg-[#10263E] px-3 py-2 text-[#EAF2FC]">
                     {milestoneStatuses.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                   </select>
@@ -222,13 +223,13 @@ function MilestonesPanel({
               </div>
               {m.tasks.length > 0 && <div className="mt-4 border-t border-[#36516B] pt-3">
                 <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#A9BCD2]">Associated Tasks</p>
-                <div className="space-y-1">{m.tasks.map((task) => <p key={task.id} className="text-sm text-[#D8E5F4]">{task.status === "completed" ? "âœ“" : "â—‹"} {task.title}</p>)}</div>
+                <div className="space-y-1">{m.tasks.map((task) => <p key={task.id} className="text-sm text-[#D8E5F4]">{task.status === "completed" ? "✓" : "○"} {task.title}</p>)}</div>
               </div>}
             </article>;
           })}
         </div>
       )}
-      <p className="text-xs text-[#A9BCD2]">Milestone status is managed separately from task completion. Progress is based on task count, not weighted effort.</p>
+      <p className="text-xs text-[#A9BCD2]">Workflow milestones update from their linked tasks. Project Kanban shows weighted progress. Other milestones use manual status.</p>
     </div>
   );
 }
@@ -291,6 +292,18 @@ type Task = {
   status: string;
 };
 const priorityRank: Record<Priority, number> = { Urgent: 0, High: 1, Normal: 2, Low: 3 };
+function orderProjectTasks(rows: Task[], card?: WorkflowCard): Task[] {
+  const steps = new Map(card?.tasks.map(t => [t.id, t] as const));
+  const last = Math.max(0, ...(card?.tasks.map(t => t.step) ?? []));
+  let extra = last;
+  return rows.map(row => {
+    const step = steps.get(row.id);
+    return step ? { ...row, sequence: step.step, completed: step.done,
+      status: step.done ? "completed" : row.status === "completed" ? "not_started" : row.status }
+      : { ...row, sequence: ++extra };
+  }).sort((a,b) => a.sequence-b.sequence);
+}
+
 function convertTasks(rows: DatabaseTask[]): Task[] {
   return rows.map((row) => ({
     id: row.id,
@@ -338,6 +351,7 @@ const [projectSettingsSuccess, setProjectSettingsSuccess] =
   const [archivingProject, setArchivingProject] = useState(false);
   const [archiveProjectError, setArchiveProjectError] = useState<string | null>(null);
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [workflow, setWorkflow] = useState<WorkflowCard>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [taskError, setTaskError] = useState<string | null>(null);
@@ -387,6 +401,8 @@ const [projectSettingsSuccess, setProjectSettingsSuccess] =
     if (loading || !focusedTaskId || tab !== "Tasks") return;
     const element = taskElements.current[focusedTaskId];
     if (!element) return;
+    const section = element.closest("details");
+    if (section) section.open = true;
     const frame = window.requestAnimationFrame(() => {
       element.scrollIntoView({ behavior: "smooth", block: "center" });
       element.focus({ preventScroll: true });
@@ -403,7 +419,18 @@ const [projectSettingsSuccess, setProjectSettingsSuccess] =
     if (!response.ok) throw new Error(`Unable to load tasks (HTTP ${response.status}).`);
     const data: { tasks: DatabaseTask[] } = await response.json();
     if (!Array.isArray(data.tasks)) throw new Error("Invalid tasks response.");
-    if (!signal?.aborted) setTasks(convertTasks(data.tasks));
+    const responseBoard = await fetch(
+      `/api/projects/checklist?workspaceId=${workspaceId}&projectId=${encodeURIComponent(projectId)}`,
+      { credentials: "same-origin", cache: "no-store", signal }
+    );
+    if (!responseBoard.ok) throw new Error("Unable to refresh project progress. Please reload.");
+    const cards: WorkflowCard[] = await responseBoard.json();
+    if (!Array.isArray(cards)) throw new Error("Invalid project progress response.");
+    if (!signal?.aborted) {
+      const card = cards.find(c => c.id === projectId);
+      setWorkflow(card);
+      setTasks(orderProjectTasks(convertTasks(data.tasks), card));
+    }
   }, [projectId, workspaceId]);
 
   useEffect(() => {
@@ -412,6 +439,7 @@ const [projectSettingsSuccess, setProjectSettingsSuccess] =
       setLoading(true);
       setError(null);
       setProject(null);
+      setWorkflow(undefined);
       setTasks([]);
       try {
         const response = await fetch(
@@ -601,6 +629,19 @@ async function saveProjectSettings(
     setBusy(true);
     setTaskError(null);
     try {
+      const step = workflow?.tasks.find(t => t.id === task.id);
+      if (workflow && step && changes.completed !== undefined) {
+        if (step.step >= 8 || workflow.released) throw new Error("Use Project Kanban for material matching, purchasing and release.");
+        const next = workflow.tasks.find(t => !t.done);
+        if (step.done && workflow.tasks.some(t => t.done && t.step > step.step)
+            && !window.confirm("Reopen this task and all later completed tasks? Stock reservations and orders stay in place.")) return;
+        await requestJson("/api/projects/checklist", "POST", {
+          workspaceId, projectId, taskId: task.id, undo: step.done,
+          expectedNext: next?.id, expectedStage: workflow.stage
+        });
+        await reloadTasks();
+        return;
+      }
       await requestJson("/api/tasks", "PATCH", {
         workspaceId: workspaceId,
         taskId: task.id,
@@ -668,10 +709,32 @@ async function saveProjectSettings(
   }
 
   const completedCount = tasks.filter((task) => task.completed).length;
-  const progress = tasks.length ? Math.round(completedCount / tasks.length * 100) : 0;
+  const progressLabel = project?.status === "completed" || project?.workflow_stage === "completed"
+    ? "100%" : overall(workflow);
+  const progress = Number.parseFloat(progressLabel) || 0;
+  const workflowSteps = new Map(workflow?.tasks.map(t => [t.id,t] as const));
+  const nextStep = workflow?.tasks.find(t => !t.done);
+  function checklistLocked(task: Task) {
+    const step = workflowSteps.get(task.id);
+    return !!step && (step.step >= 8 || !!workflow?.released || (!step.done && step.id !== nextStep?.id));
+  }
   const visibleTasks = [...tasks].sort((a, b) => sortMode === "priority"
     ? priorityRank[a.priority] - priorityRank[b.priority] || Number(a.completed) - Number(b.completed) || a.sequence - b.sequence
     : a.sequence - b.sequence);
+  const taskGroups = [
+    { key: "planning", name: "Planning", first: 1, last: 1 },
+    { key: "design", name: "Design/Engineering", first: 2, last: 8 },
+    { key: "execution", name: "Purchasing", first: 9, last: 10 },
+    { key: "review", name: "Review", first: 11, last: 11 },
+    { key: "other", name: workflowSteps.size ? "Additional tasks" : "Project tasks", first: 0, last: 0 }
+  ].map(group => ({
+    ...group,
+    milestone: workflow?.milestones.find(m => m.key === group.key),
+    rows: visibleTasks.filter(t => {
+      const step = workflowSteps.get(t.id)?.step ?? 0;
+      return step >= group.first && step <= group.last;
+    })
+  })).filter(group => group.rows.length > 0);
   const today = new Date().toLocaleDateString("sv-SE");
   const overdueCount = tasks.filter((task) => !task.completed && task.dueDate && task.dueDate.slice(0, 10) < today).length;
   const outstandingCount = tasks.length - completedCount;
@@ -733,7 +796,7 @@ async function saveProjectSettings(
                   ["Workflow Stage", project.workflow_stage || "planning"],
                   ["Priority", project.priority],
                   ["Record Status", project.lifecycle_status],
-                  ["Task Progress", `${progress}%`],
+                  ["Project Progress", progressLabel],
                   ["Project Value (USD)", formatProjectValue(project.project_value)],
                 ].map(([label, value]) => (
                   <div key={label} className="rounded-xl bg-[#1B3856] p-4">
@@ -784,13 +847,13 @@ async function saveProjectSettings(
                     </section>
                     <section className="rounded-xl border border-[#294563] bg-[#142D48] p-5">
                       <div className="flex items-end justify-between gap-3">
-                        <div><p className="text-xs font-semibold uppercase tracking-wider text-[#A9BCD2]">Task Completion</p><p className="mt-2 text-3xl font-bold">{progress}%</p></div>
+                        <div><p className="text-xs font-semibold uppercase tracking-wider text-[#A9BCD2]">Project Completion</p><p className="mt-2 text-3xl font-bold">{progressLabel}</p></div>
                         <p className="text-sm text-[#A9BCD2]">{completedCount} of {tasks.length} completed</p>
                       </div>
-                      <div role="progressbar" aria-label="Task completion" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} className="mt-4 h-3 overflow-hidden rounded-full bg-[#294563]">
+                      <div role="progressbar" aria-label="Project completion" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} className="mt-4 h-3 overflow-hidden rounded-full bg-[#294563]">
                         <div className="h-full rounded-full bg-[#60A5FA] transition-all" style={{ width: `${progress}%` }} />
                       </div>
-                      <p className="mt-3 text-xs text-[#A9BCD2]">Based on task count, not weighted project effort.</p>
+                      <p className="mt-3 text-xs text-[#A9BCD2]">Project progress uses milestone weights. Additional tasks count separately.</p>
                     </section>
                   </div>
 
@@ -850,7 +913,7 @@ async function saveProjectSettings(
                           ].slice(0, 6).map(({ task, reason }) => (
                             <button key={task.id} type="button" onClick={() => openTask(task.id)} className="flex w-full items-center justify-between gap-3 rounded-lg border border-[#664B59] bg-[#24334C] p-3 text-left transition hover:border-[#F87171] hover:bg-[#2D3B55]">
                               <span className="min-w-0 break-words text-sm font-medium text-[#E8F1FC]">{task.title}</span>
-                              <span className="shrink-0 rounded-full bg-[#3D3449] px-2 py-1 text-xs font-semibold text-[#FCA5A5]">{reason} â†’</span>
+                              <span className="shrink-0 rounded-full bg-[#3D3449] px-2 py-1 text-xs font-semibold text-[#FCA5A5]">{reason} →</span>
                             </button>
                           ))}
                         </div>
@@ -875,20 +938,31 @@ async function saveProjectSettings(
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <h2 className="text-xl font-semibold">Tasks</h2>
-                      <p className="mt-1 text-sm text-[#A9BCD2]">{completedCount} of {tasks.length} tasks complete</p>
+                      <p className="mt-1 text-sm text-[#A9BCD2]">Project {progressLabel} · {completedCount} of {tasks.length} tasks complete</p>
                     </div>
                     <label className="flex items-center gap-2 text-sm">Sort by
                       <select value={sortMode} onChange={(event) => setSortMode(event.target.value as "sequence" | "priority")}
                         className="rounded-lg border border-[#294563] bg-[#142D48] px-3 py-2">
-                        <option value="sequence">Sequence</option>
-                        <option value="priority">Priority</option>
+                        <option value="sequence">Workflow sequence</option>
+                        <option value="priority">Priority within milestone</option>
                       </select>
                     </label>
                   </div>
                   {taskError && <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{taskError}</p>}
                   <div className="mt-5 space-y-3">
                     {visibleTasks.length === 0 && <p className="text-sm text-[#A9BCD2]">No tasks yet. Add your first task below.</p>}
-                    {visibleTasks.map((task, index) => (
+                    {taskGroups.map(group => (
+                      <details key={group.key} open className="rounded-xl border border-[#36516B] bg-[#10263E] p-4">
+                        <summary className="cursor-pointer text-sm font-semibold text-[#EAF2FC]">
+                          {group.name} · {group.rows.filter(t => t.completed).length}/{group.rows.length}
+                          {group.milestone && <span className="ml-2 text-[#80E5BF]">
+                            {Number(group.milestone.percent.toFixed(1))}% complete · {group.milestone.weight}% weight
+                          </span>}
+                        </summary>
+                        {group.key === "review" && !workflow?.released && <Link href="/projects" className="mt-3 block text-sm text-[#93C5FD] underline">Confirm handoff on Project Kanban</Link>}
+                        {group.key === "execution" && <Link href="/projects" className="mt-3 block text-sm text-[#93C5FD] underline">Review materials and purchase orders on Project Kanban</Link>}
+                        <div className="mt-3 space-y-3">
+                        {group.rows.map((task, index) => (
                       <div
                          key={task.id}
                          ref={(element) => { taskElements.current[task.id] = element; }}
@@ -916,23 +990,26 @@ async function saveProjectSettings(
                                 {(["Urgent", "High", "Normal", "Low"] as Priority[]).map((value) => <option key={value} value={value}>{value}</option>)}
                               </select>
                             </label>
-                            {sortMode === "sequence" && (
+                            {sortMode === "sequence" && !workflowSteps.size && (
                               <div className="flex gap-1">
                                 <button type="button" title="Move up" aria-label={`Move ${task.title} up`} disabled={!canManageProjects || busy || index === 0}
-                                  onClick={() => void moveTask(task, -1)} className="rounded-lg border border-[#294563] bg-[#10263E] px-3 py-1 disabled:opacity-30">â†‘</button>
+                                  onClick={() => void moveTask(task, -1)} className="rounded-lg border border-[#294563] bg-[#10263E] px-3 py-1 disabled:opacity-30">↑</button>
                                 <button type="button" title="Move down" aria-label={`Move ${task.title} down`} disabled={!canManageProjects || busy || index === visibleTasks.length - 1}
-                                  onClick={() => void moveTask(task, 1)} className="rounded-lg border border-[#294563] bg-[#10263E] px-3 py-1 disabled:opacity-30">â†“</button>
+                                  onClick={() => void moveTask(task, 1)} className="rounded-lg border border-[#294563] bg-[#10263E] px-3 py-1 disabled:opacity-30">↓</button>
                               </div>
                             )}
                           </div>
                         </div>
                         <label className="mt-4 flex w-full cursor-pointer items-start gap-3 border-t border-[#294563] pt-4">
-                          <input type="checkbox" checked={task.completed} disabled={!canManageProjects || busy}
+                          <input type="checkbox" checked={task.completed} disabled={!canManageProjects || busy || checklistLocked(task)}
                             onChange={() => void editTask(task, { completed: !task.completed })}
                             className="mt-1 shrink-0 accent-[#52644b]" />
                           <span className={`min-w-0 flex-1 break-words text-sm leading-6 ${task.completed ? "text-[#8296AC] line-through" : "text-[#EAF2FC]"}`}>{task.title}</span>
                         </label>
                       </div>
+                        ))}
+                        </div>
+                      </details>
                     ))}
                   </div>
                   <form onSubmit={(event) => void addTask(event)} className="mt-7 rounded-xl border border-[#294563] p-5">
@@ -1174,3 +1251,4 @@ async function saveProjectSettings(
     </main>
   );
 }
+// Engineering match 062

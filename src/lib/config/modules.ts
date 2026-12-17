@@ -62,7 +62,7 @@ export const OPOSSUM_MODULES: readonly ModuleDefinition[] = [
     code: "05",
     href: "/maker",
     description: "Coordinate fabrication, manufacturing and production workflows.",
-    color: "#F38FA5",
+    color: "#E47B72",
     symbol: "MK",
     status: "Interactive preview",
   },

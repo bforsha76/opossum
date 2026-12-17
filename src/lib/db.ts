@@ -75,12 +75,12 @@ if (testMode === "knowledge-api") {
   if (process.env.NODE_ENV !== "production") {
 
     if (
-      databaseName !== "opossum_dev" ||
+      databaseName !== "opossum_dev_migration_test" ||
       !allowedHosts.includes(databaseUrl.hostname)
     ) {
 
       throw new Error(
-        "DATABASE SAFETY CHECK FAILED: Local development must use the local opossum_dev database."
+        "DATABASE SAFETY CHECK FAILED: Local development must use the local opossum_dev_migration_test database."
       );
 
     }

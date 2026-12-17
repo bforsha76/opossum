@@ -17,7 +17,7 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "Opossum CORE",
   description:
-    "Opossum CORE â€” the central workspace for an integrated, AI-enabled business management ecosystem.",
+    "Opossum CORE — the central workspace for an integrated, AI-enabled business management ecosystem.",
 };
 
 export default function RootLayout({
@@ -40,7 +40,13 @@ export default function RootLayout({
 </div>
         </div>
       </NotificationProvider>
-      </body>
+      <ReturnSuspense fallback={null}><OpossumModuleReturn /></ReturnSuspense>
+      <GlobalModuleKeys /></body>
     </html>
   );
 }
+import { Suspense as ReturnSuspense } from "react";
+import OpossumModuleReturn from "@/components/OpossumModuleReturn";
+import {GlobalModuleKeys} from "@/components/ModuleShortcuts";
+
+// OPOSSUM module shortcuts v2

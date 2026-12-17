@@ -1,8 +1,10 @@
+import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionCookie } from "@/lib/auth/sessionCookies";
 import { validateSession } from "@/lib/auth/sessionService";
 import { requireTransactionAccess, TransactionAccessError } from "@/lib/authorization/transactionAccess";
 import { withTransaction } from "@/lib/database";
+import { describeHardwoodMaterial, hardwoodLocations, hardwoodStockLocation } from "../../../inventory/register/hardwood";
 
 const editors = ["owner", "admin"] as const;
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -12,13 +14,26 @@ class RegistrationError extends Error {
 
 const isId = (value: unknown): value is string => typeof value === "string" && uuid.test(value);
 
+function hasRegistrationOrigin(request: NextRequest): boolean {
+  const origin = request.headers.get("origin");
+  if (!origin) return false;
+  if (origin === request.nextUrl.origin) return true;
+  if (process.env.NODE_ENV !== "development") return false;
+
+  // The review server can see localhost when the browser uses 127.0.0.1.
+  const { protocol, hostname, port } = request.nextUrl;
+  if (hostname !== "localhost" && hostname !== "127.0.0.1") return false;
+  const alternateHost = hostname === "localhost" ? "127.0.0.1" : "localhost";
+  return origin === `${protocol}//${alternateHost}${port ? `:${port}` : ""}`;
+}
+
 async function handle(request: NextRequest, write: boolean) {
   try {
     const token = await getSessionCookie();
     const session = token && await validateSession(token);
     if (!session) return NextResponse.json({ error: "Please sign in." }, { status: 401 });
 
-    if (write && request.headers.get("origin") !== request.nextUrl.origin) {
+    if (write && !hasRegistrationOrigin(request)) {
       return NextResponse.json({ error: "Invalid request origin." }, { status: 403 });
     }
     const data = write ? await request.json().catch(() => null) : Object.fromEntries(request.nextUrl.searchParams);
@@ -26,9 +41,11 @@ async function handle(request: NextRequest, write: boolean) {
     if (!isId(workspaceId)) return NextResponse.json({ error: "Choose a workspace." }, { status: 400 });
 
     const openingStock = typeof openingQuantity === "string" && /[1-9]/.test(openingQuantity);
-    if (write && data.action !== "initialize" && (
+    const setupAction = data?.action === "initialize" || data?.action === "prepareHardwoodLocations";
+    const isHardwood = data?.hardwood !== undefined;
+    if (write && !setupAction && (
       !isId(requestId) || !isId(categoryId) || !isId(unitId) || !isId(stockLocationId) ||
-      typeof name !== "string" || !name.trim() || name.trim().length > 200 ||
+      typeof name !== "string" || (!isHardwood && !name.trim()) || name.trim().length > 200 ||
       typeof sku !== "string" || sku.trim().length > 80 ||
       typeof unitCost !== "string" || !/^\d{1,10}(\.\d{1,2})?$/.test(unitCost) ||
       typeof openingQuantity !== "string" || !/^\d{1,14}(\.\d{1,6})?$/.test(openingQuantity) ||
@@ -46,17 +63,53 @@ async function handle(request: NextRequest, write: boolean) {
           [workspaceId, session.user.id, session.id]);
         return { initialized: true };
       }
+      if (write && data.action === "prepareHardwoodLocations") {
+        await client.query("SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))", [
+          "inventory-hardwood-locations", workspaceId.toLowerCase(),
+        ]);
+        const existing = await client.query<{ code: string }>(
+          `SELECT upper(l.code) AS code FROM public.inventory_locations l
+           JOIN public.inventory_warehouses w ON (w.workspace_id,w.id)=(l.workspace_id,l.warehouse_id)
+           WHERE l.workspace_id=$1 AND upper(l.code)=ANY($2::text[])
+             AND l.archived_at IS NULL AND w.archived_at IS NULL`,
+          [workspaceId, hardwoodLocations.map(location => location.code)]
+        );
+        const codes = new Set(existing.rows.map(row => row.code));
+        const missing = hardwoodLocations.filter(location => !codes.has(location.code));
+        if (!missing.length) return { locationsReady: true };
+
+        const warehouses = await client.query<{ id: string }>(
+          `SELECT id FROM public.inventory_warehouses
+           WHERE workspace_id=$1 AND archived_at IS NULL
+           ORDER BY (upper(code)='MAIN' OR lower(name)='main warehouse') DESC, name, id
+           LIMIT 1 FOR SHARE`, [workspaceId]
+        );
+        const warehouseId = warehouses.rows[0]?.id;
+        if (!warehouseId) throw new RegistrationError(400, "Initialize an active warehouse before setting up Locations A–D.");
+        for (const { code, name } of missing) {
+          await client.query(
+            "SELECT public.create_inventory_configuration($1::uuid,$2::uuid,$3::uuid,$4::uuid,'location',$5::jsonb)",
+            [workspaceId, session.user.id, session.id, randomUUID(), JSON.stringify({ warehouseId, code, name })]
+          );
+        }
+        return { locationsReady: true };
+      }
       if (write) {
-        const location = await client.query<{ name: string }>(
-          `SELECT w.name || ' / ' || l.name AS name FROM public.inventory_locations l
+        const location = await client.query<{ name: string; code: string }>(
+          `SELECT w.name || ' / ' || l.name AS name, l.code FROM public.inventory_locations l
            JOIN public.inventory_warehouses w ON (w.workspace_id,w.id)=(l.workspace_id,l.warehouse_id)
            WHERE l.workspace_id=$1 AND l.id=$2 AND l.archived_at IS NULL AND w.archived_at IS NULL
            FOR SHARE OF l,w`, [workspaceId, stockLocationId]
         );
         if (!location.rowCount) throw new RegistrationError(400, "Choose an active stock location.");
-        const itemSku = sku.trim() || `MAT-${requestId.replace(/-/g, "").toUpperCase()}`;
+        const hardwood = isHardwood ? describeHardwoodMaterial(data.hardwood, name) : null;
+        if (isHardwood && (!hardwood || !hardwoodStockLocation(location.rows[0].code))) {
+          throw new RegistrationError(400, "Choose hardwood thickness, species, cut, grade and a Location A–D.");
+        }
+        const itemName = hardwood?.name ?? name.trim();
+        const itemSku = hardwood?.sku || sku.trim() || `MAT-${requestId.replace(/-/g, "").toUpperCase()}`;
         const payload = {
-          name: name.trim(), sku: itemSku, categoryId, unitId,
+          name: itemName, sku: itemSku, categoryId, unitId,
           registrationMode: openingStock ? "manual" : "deferred",
           currencyCode: "USD", unitCost, openingQuantity,
           ...(openingStock ? { openingLocationId: stockLocationId } : {}),
@@ -81,7 +134,7 @@ async function handle(request: NextRequest, write: boolean) {
             throw new RegistrationError(409, "This item was already registered with a different stock location.");
           }
         }
-        return { item: { ...item, sku: itemSku, stockLocation: location.rows[0].name } };
+        return { item: { ...item, name: itemName, sku: itemSku, stockLocation: location.rows[0].name } };
       }
 
       const categories = await client.query(
@@ -91,7 +144,7 @@ async function handle(request: NextRequest, write: boolean) {
         "SELECT id,name,code FROM public.inventory_units WHERE workspace_id=$1 AND archived_at IS NULL ORDER BY name", [workspaceId]
       );
       const locations = await client.query(
-        `SELECT l.id, w.name || ' / ' || l.name AS name
+        `SELECT l.id, l.code, w.name || ' / ' || l.name AS name
          FROM public.inventory_locations l
          JOIN public.inventory_warehouses w ON (w.workspace_id,w.id) = (l.workspace_id,l.warehouse_id)
          WHERE l.workspace_id=$1 AND l.archived_at IS NULL AND w.archived_at IS NULL

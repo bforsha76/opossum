@@ -1,4 +1,7 @@
+import { productionRows } from "@/lib/estimates/production";
 import { NextRequest, NextResponse } from "next/server";
+import { estimateAwardProjectReference } from "@/lib/estimates/jobDetails";
+import { hasLocalRequestOrigin } from "@/lib/localRequestOrigin";
 import { getSessionCookie } from "@/lib/auth/sessionCookies";
 import { validateSession } from "@/lib/auth/sessionService";
 import {
@@ -8,6 +11,7 @@ import {
 import { withTransaction } from "@/lib/database";
 
 const editors = ["owner", "admin", "manager"] as const;
+const projectCreators = ["owner", "admin"] as const;
 const readers = [...editors, "member", "viewer"] as const;
 
 class AwardError extends Error {
@@ -46,15 +50,16 @@ export async function GET(request: NextRequest) {
     if (!isId(workspaceId) || (estimateId === null ? !isId(projectId) : !isId(estimateId) || projectId !== null)) {
       throw new AwardError(400, "Choose an estimate or project.");
     }
-    const awards = await withTransaction(async client => {
+    const data = await withTransaction(async client => {
       await requireTransactionAccess(client, {
         workspaceId, userId: session.user.id, sessionId: session.id, allowedRoles: readers,
       });
       const result = await client.query(
         `SELECT a.estimate_id AS "estimateId", a.revision::text, a.project_id AS "projectId",
-                a.recorded_at AS "recordedAt", p.name AS "projectName",
+                a.recorded_at AS "recordedAt", p.name AS "projectName", p.reference_number AS "projectReference",
                 h.snapshot->>'reference_number' AS reference, h.snapshot->>'title' AS title,
-                h.snapshot->>'estimatedPrice' AS price
+                h.snapshot->>'estimatedPrice' AS price,
+                h.snapshot->'production' AS production, h.snapshot->'lines' AS parts_source
          FROM public.estimate_awards a
          JOIN public.estimate_revisions h ON (h.workspace_id,h.estimate_record_id,h.revision) =
                                             (a.workspace_id,a.estimate_id,a.revision)
@@ -64,9 +69,15 @@ export async function GET(request: NextRequest) {
            AND ($3::uuid IS NULL OR a.project_id=$3::uuid)
          ORDER BY a.recorded_at DESC, a.estimate_id`, [workspaceId, estimateId, projectId]
       );
-      return result.rows;
+      const creator = estimateId ? await client.query(
+        `SELECT 1 FROM public.workspace_members WHERE workspace_id=$1 AND user_id=$2
+         AND status='active' AND role IN ('owner','admin')`, [workspaceId, session.user.id]
+      ) : null;
+      return { awards: result.rows.map(({production,parts_source,...award})=>({
+        ...award, components: production && Array.isArray(parts_source) ? productionRows(production,parts_source) : []
+      })), canCreateProject: Boolean(creator?.rowCount) };
     });
-    return NextResponse.json({ awards }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json(data, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return failure(error);
   }
@@ -75,62 +86,105 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const session = await authenticatedSession();
-    if (request.headers.get("origin") !== request.nextUrl.origin) throw new AwardError(403, "Invalid request origin.");
+    if (!hasLocalRequestOrigin(request, request.headers.get("origin"))) throw new AwardError(403, "Invalid request origin.");
     const data = await request.json().catch(() => null);
     const { workspaceId, estimateId, revision, projectId } = data ?? {};
-    if (!isId(workspaceId) || !isId(estimateId) || !isId(projectId) || !isRevision(revision)) {
-      throw new AwardError(400, "Choose a saved estimate revision and a project.");
+    const createProject = data?.createProject === true;
+    if (!isId(workspaceId) || !isId(estimateId) || !isRevision(revision) ||
+        (createProject ? projectId != null : !isId(projectId))) {
+      throw new AwardError(400, "Choose a saved estimate revision and how to assign its project.");
     }
+    const targetId = createProject ? null : (projectId as string).toLowerCase();
 
     const award = await withTransaction(async client => {
       await requireTransactionAccess(client, {
-        workspaceId, userId: session.user.id, sessionId: session.id, allowedRoles: editors,
+        workspaceId, userId: session.user.id, sessionId: session.id,
+        allowedRoles: createProject ? projectCreators : editors,
       });
-      const project = await client.query<{ name: string }>(
-        `SELECT p.name FROM public.projects p
+      const existingProject = targetId ? (await client.query<{ id: string; name: string; reference: string }>(
+        `SELECT p.record_id AS id,p.name,p.reference_number AS reference FROM public.projects p
          JOIN public.opossum_records r ON (r.workspace_id,r.id) = (p.workspace_id,p.record_id)
          WHERE p.workspace_id=$1 AND p.record_id=$2 AND r.lifecycle_status='active'
-         FOR NO KEY UPDATE OF p FOR SHARE OF r`, [workspaceId, projectId]
-      );
-      if (!project.rowCount) throw new AwardError(404, "Choose an active project in this workspace.");
+         FOR NO KEY UPDATE OF p FOR SHARE OF r`, [workspaceId, targetId]
+      )).rows[0] : null;
+      if (targetId && !existingProject) throw new AwardError(404, "Choose an active project in this workspace.");
 
-      const estimate = await client.query<{ projectId: string | null; snapshotProjectId: string | null }>(
-        `SELECT e.project_record_id AS "projectId", h.snapshot->>'projectId' AS "snapshotProjectId"
+      const { rows: [estimate] } = await client.query<{
+        projectId: string | null;
+        snapshotProjectId: string | null;
+        title: string | null;
+        description: string | null;
+        price: string | null;
+        reference: string | null;
+      }>(
+        `SELECT e.project_record_id AS "projectId", h.snapshot->>'projectId' AS "snapshotProjectId",
+                coalesce(nullif(btrim(h.snapshot#>>'{jobDetails,projectTitle}'),''),h.snapshot->>'title') AS title,
+                h.snapshot->>'description' AS description,h.snapshot->>'estimatedPrice' AS price,
+                h.snapshot->>'reference_number' AS reference
          FROM public.estimate_records e
          JOIN public.opossum_records r ON (r.workspace_id,r.id) = (e.workspace_id,e.record_id)
          JOIN public.estimate_revisions h ON (h.workspace_id,h.estimate_record_id) = (e.workspace_id,e.record_id)
          WHERE e.workspace_id=$1 AND e.record_id=$2 AND h.revision=$3 AND r.lifecycle_status='active'
          FOR UPDATE OF e,r`, [workspaceId, estimateId, revision]
       );
-      if (!estimate.rowCount) throw new AwardError(404, "This saved estimate revision is unavailable.");
+      if (!estimate) throw new AwardError(404, "This saved estimate revision is unavailable.");
 
-      const existing = await client.query<{ revision: string; projectId: string }>(
-        `SELECT revision::text, project_id AS "projectId"
-         FROM public.estimate_awards WHERE workspace_id=$1 AND estimate_id=$2`, [workspaceId, estimateId]
+      const { rows: [prior] } = await client.query<{ revision: string; projectId: string; projectName: string; projectReference: string }>(
+        `SELECT a.revision::text,a.project_id AS "projectId",p.name AS "projectName",p.reference_number AS "projectReference"
+         FROM public.estimate_awards a
+         JOIN public.projects p ON (p.workspace_id,p.record_id)=(a.workspace_id,a.project_id)
+         WHERE a.workspace_id=$1 AND a.estimate_id=$2`, [workspaceId, estimateId]
       );
-      const prior = existing.rows[0];
-      if (prior && (prior.revision !== revision || prior.projectId !== projectId.toLowerCase())) {
-        throw new AwardError(409, "An accepted revision has already been recorded for this estimate.");
+      if (prior) {
+        if (prior.revision !== revision || (targetId && prior.projectId !== targetId)) {
+          throw new AwardError(409, "An accepted revision has already been recorded for this estimate.");
+        }
+        return prior;
       }
 
-      if (!prior) {
-        const selected = projectId.toLowerCase();
-        const linked = estimate.rows[0];
-        if ([linked.projectId, linked.snapshotProjectId].some(id => id !== null && id !== selected)) {
-          throw new AwardError(409, "This estimate or revision is already linked to a different project.");
+      if ([estimate.projectId, estimate.snapshotProjectId].some(id => id !== null && id !== targetId)) {
+        throw new AwardError(409, "Use the project already linked to this estimate or revision.");
+      }
+
+      let project = existingProject;
+      if (!project) {
+        const title = estimate.title?.trim();
+        if (!title || title.length > 200 || !estimate.price || !/^\d{1,12}(\.\d{1,2})?$/.test(estimate.price)) {
+          throw new AwardError(409, "This revision needs a valid title and project value before creating a project.");
         }
 
-        await client.query(
-          `INSERT INTO public.estimate_awards (workspace_id,estimate_id,revision,project_id,recorded_by)
-           VALUES ($1,$2,$3,$4,$5)`, [workspaceId, estimateId, revision, projectId, session.user.id]
+        const { rows: [record] } = await client.query<{ id: string }>(
+          `INSERT INTO public.opossum_records (workspace_id,module_key,record_type,created_by)
+           VALUES ($1,'projects','project',$2) RETURNING id`, [workspaceId, session.user.id]
         );
+        const { rows } = await client.query<{ id: string; name: string; reference: string }>(
+          `INSERT INTO public.projects
+             (record_id,workspace_id,reference_number,name,description,owner_user_id,status,priority,workflow_stage,project_value)
+           VALUES ($1,$2,$7,$3,$4,$5,'planning','normal','planning',$6::numeric)
+           RETURNING record_id AS id,name,reference_number AS reference`,
+          [record.id, workspaceId, title, estimate.description?.trim() || null, session.user.id, estimate.price,
+            estimateAwardProjectReference(title, estimate.reference)]
+        );
+        project = rows[0];
+        if (!project) throw new Error("Project was not created for the estimate award.");
         await client.query(
           `INSERT INTO public.opossum_audit_log (workspace_id,actor_user_id,record_id,module_key,action,new_data)
-           VALUES ($1,$2,$3,'estimate','estimate.awarded',jsonb_build_object('revision',$4::text,'projectId',$5::uuid))`,
-          [workspaceId, session.user.id, estimateId, revision, projectId]
+           VALUES ($1,$2,$3,'projects','project.created_from_estimate',
+             jsonb_build_object('estimateId',$4::uuid,'revision',$5::text,'projectValue',$6::numeric))`,
+          [workspaceId, session.user.id, project.id, estimateId, revision, estimate.price]
         );
       }
-      return { projectId, revision, projectName: project.rows[0].name };
+
+      await client.query(
+        `INSERT INTO public.estimate_awards (workspace_id,estimate_id,revision,project_id,recorded_by)
+         VALUES ($1,$2,$3,$4,$5)`, [workspaceId, estimateId, revision, project.id, session.user.id]
+      );
+      await client.query(
+        `INSERT INTO public.opossum_audit_log (workspace_id,actor_user_id,record_id,module_key,action,new_data)
+         VALUES ($1,$2,$3,'estimate','estimate.awarded',jsonb_build_object('revision',$4::text,'projectId',$5::uuid))`,
+        [workspaceId, session.user.id, estimateId, revision, project.id]
+      );
+      return { projectId: project.id, revision, projectName: project.name, projectReference: project.reference };
     });
 
     return NextResponse.json({ award });

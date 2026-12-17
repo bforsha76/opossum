@@ -1,9 +1,15 @@
 "use client";
+import {displayMaterial,useMaterialCatalog} from "@/components/SharedMaterials";
+
+import { parsePlan, productionRows, singlePart, type ProductionPart, type ProductionPlan } from "@/lib/estimates/production";
+import ProductionSummary from "@/components/ProductionSummary";
+import MaterialPricePicker from "./MaterialPricePicker";
 
 import { CreateMaterialButton, diningGroups, GroupBreakdown, GroupWindow } from "./EstimateGroups";
 import type { GroupKind, Recipe, Size, Trade } from "./EstimateGroups";
 import { MaterialEntryWindow } from "./MaterialEntryWindow";
 import { RecordEstimateAward } from "@/components/EstimateAward";
+import { emptyEstimateJobDetails, estimateAwardProjectReference, type EstimateJobDetails } from "@/lib/estimates/jobDetails";
 import { openEstimatePrint } from "./printEstimate";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 
@@ -52,6 +58,7 @@ async function readLaborSettings(workspaceId: string, signal?: AbortSignal): Pro
 }
 
 export type EstimateLine = {
+  componentId?: string;
   group?: { parts: EstimateLine[]; size: Size | null } | null;
   laborProfileVersion?: string | null;
   minutesPerUnit?: string | null;
@@ -69,6 +76,8 @@ export type EstimateLine = {
   extendedCost?: string;
 };
 export type Estimate = {
+  production?: ProductionPlan;
+  jobDetails?: Partial<EstimateJobDetails> | null;
   id: string;
   reference_number: string;
   projectId: string | null;
@@ -293,10 +302,12 @@ function emptyEstimate() {
     revision: null as string | null,
     projectId: "",
     title: "",
+    jobDetails: { ...emptyEstimateJobDetails },
     description: "",
     status: "draft" as "draft" | "reviewed",
     overheadPercent: "12.00",
     markupPercent: "25.00",
+    parts: singlePart(),
     lines: [] as EstimateLine[],
   };
 }
@@ -388,7 +399,16 @@ function RevisionSnapshot({ workspaceId, estimate, revision, projects, canManage
         <h3 className="font-semibold text-white">{quote.title} · Revision {quote.revision}</h3>
         <p className="text-[#A7C4DC]">{quote.reference_number} · {quote.projectId ? [quote.projectReference, quote.projectName].filter(Boolean).join(" ") : "No project linked"} · {quote.status === "reviewed" ? "Reviewed" : "Draft"} · {new Date(quote.updatedAt).toLocaleString()}</p>
         {quote.description && <p className="mt-2 whitespace-pre-wrap">{quote.description}</p>}
+        {quote.jobDetails?.projectTitle && <p className="mt-2 text-[#A7C4DC]">Project title · {quote.jobDetails.projectTitle}</p>}
+        {(quote.jobDetails?.customerName || quote.jobDetails?.customerAddress) && (
+          <div className="mt-3 space-y-1 text-[#A7C4DC]">
+            <h4 className="font-semibold text-[#E8F2FF]">Customer information</h4>
+            {quote.jobDetails?.customerName && <p>{quote.jobDetails.customerName}</p>}
+            {quote.jobDetails?.customerAddress && <p className="whitespace-pre-wrap">{quote.jobDetails.customerAddress}</p>}
+          </div>
+        )}
       </div>
+      {quote.production&&<ProductionSummary rows={productionRows(quote.production,quote.lines)}/>}
       <div className="overflow-x-auto rounded-lg border border-[#284663]">
         <table aria-label="Saved estimate lines" className="w-full min-w-[580px] text-left">
           <thead className="bg-[#142E49] text-[#A7C7E2]"><tr>
@@ -398,7 +418,7 @@ function RevisionSnapshot({ workspaceId, estimate, revision, projects, canManage
           <tbody>{quote.lines.map((line, index) => (
             <tr key={line.id} className="border-t border-[#284663]">
               <th scope="row" className="px-3 py-2 tabular-nums">{index + 1}</th>
-              <td className="px-3 py-2 capitalize">{line.category}</td>
+              <td className="px-3 py-2 capitalize">{line.category}{quote.production&&<span className="block text-xs normal-case text-[#93E5C3]">{quote.production.parts.find(p=>p.id===quote.production?.owners[index])?.name}</span>}</td>
               <td className="px-3 py-2">{line.description}{line.group && <GroupBreakdown line={line} />}{line.shopProcess && <div className="text-xs text-[#A7C4DC]">{line.shopProcess} · {line.workQuantity} {line.workUnit}{line.minutesPerUnit ? ` · ${line.minutesPerUnit} min per ${line.workUnit}` : ""}</div>}{line.sourceInventoryName && <div className="text-xs text-[#91ACC5]">{line.sourceInventoryName}</div>}</td>
               <td className="px-3 py-2 tabular-nums">{line.quantity}</td>
               <td className="px-3 py-2">{line.unit}</td>
@@ -423,6 +443,8 @@ function RevisionSnapshot({ workspaceId, estimate, revision, projects, canManage
         estimateId={estimateId}
         revision={revision}
         price={money(quote.estimatedPrice)}
+        plannedProjectTitle={quote.jobDetails?.projectTitle || quote.title}
+        plannedProjectReference={estimateAwardProjectReference(quote.jobDetails?.projectTitle || quote.title, quote.reference_number)}
         currentProjectId={estimate.projectId}
         revisionProjectId={quote.projectId}
         canManage={canManage}
@@ -453,14 +475,25 @@ export default function EstimatesClient({
   const [openingEditor, setOpeningEditor] = useState(false);
   const [starterProcesses, setStarterProcesses] = useState<ShopProcess[]>([]);
   const shopProcesses = [...starterProcesses, ...(laborSettings?.customProcesses ?? [])];
-  const [catalog, setCatalog] = useState<CatalogItem[]>([]);
+  const [localCatalog,setCatalog]=useState<CatalogItem[]>([]);
+  const sharedMaterials=useMaterialCatalog(workspaceId);
+  const catalog=[...parseCatalog(JSON.stringify((sharedMaterials.data?.items??[]).filter(x=>!x.archived).map(displayMaterial))),...localCatalog];
+  function benchCatalog(){
+    try{
+      const rows:unknown=JSON.parse(window.localStorage.getItem(inventoryStorageKey)??"[]");
+      return Array.isArray(rows)?parseCatalog(JSON.stringify(rows.filter(x=>x&&!x.estimatedMaterial))):[];
+    }catch{return [];}
+  }
+  const [quoteRefresh,setQuoteRefresh]=useState(0);
   const [catalogItemId, setCatalogItemId] = useState("");
+  const selectedCatalogMaterial = catalog.find(item => item.id === catalogItemId) ?? null;
   const editor = useRef<HTMLDialogElement>(null);
   const originalDraft = useRef("");
   const lineToFocus = useRef<string | null>(null);
   const projectField = useRef<HTMLSelectElement>(null);
   const [editorError, setEditorError] = useState<string | null>(null);
   const [draft, setDraft] = useState(emptyEstimate);
+  const editorDetails = { ...emptyEstimateJobDetails, ...draft.jobDetails };
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -516,7 +549,7 @@ export default function EstimatesClient({
 
     function loadCatalog() {
       setLoadingCatalog(true);
-      const items = parseCatalog(window.localStorage.getItem(inventoryStorageKey));
+      const items = benchCatalog();
       setCatalog(items);
       setLoadingCatalog(false);
     }
@@ -529,6 +562,17 @@ export default function EstimatesClient({
       window.removeEventListener("storage", loadCatalog);
     };
   }, [workspaceId]);
+
+  const [chosenPart,setChosenPart]=useState("main");
+  const [componentCollapsed,setComponentCollapsed]=useState(false);
+  const parts=draft.parts ?? singlePart();
+  const activePart=parts.find(p=>p.id===chosenPart) ?? parts[0];
+  const lockedParts=saving||!canManageEstimates;
+  const plan={parts,owners:draft.lines.map(line=>line.componentId??parts[0].id)};
+  const partRows=productionRows(plan,draft.lines);
+  function editPart(change:Partial<ProductionPart>){
+    updateDraft("parts",parts.map(p=>p.id===activePart.id?{...p,...change}:p));
+  }
 
   const editingEstimate = estimates.find(item => item.id === draft.id);
 
@@ -617,6 +661,8 @@ export default function EstimatesClient({
     draftIdentity.current = crypto.randomUUID();
     previewSequence.current = 0;
     originalDraft.current = JSON.stringify(nextDraft);
+    setChosenPart(nextDraft.parts[0].id);
+    setComponentCollapsed(false);
     setDraft(nextDraft);
     setCatalogItemId("");
     setEditorError(null);
@@ -644,11 +690,13 @@ export default function EstimatesClient({
       revision: estimate.revision,
       projectId: estimate.projectId ?? "",
       title: estimate.title,
+      jobDetails: { ...emptyEstimateJobDetails, ...estimate.jobDetails },
       description: estimate.description ?? "",
       status: estimate.status,
       overheadPercent: estimate.overheadPercent,
       markupPercent: estimate.markupPercent,
-      lines: estimate.lines.map((line) => ({ ...line, id: line.id, quantity: String(line.quantity) })),
+      parts: estimate.production?.parts ?? singlePart(),
+      lines: estimate.lines.map((line,i) => ({ ...line, componentId: estimate.production?.owners[i] ?? "main", id: line.id, quantity: String(line.quantity) })),
     });
   }
 
@@ -659,8 +707,8 @@ export default function EstimatesClient({
     if (field instanceof HTMLInputElement) field.select();
   }
 
-  function addCatalogItem() {
-    const item = catalog.find((candidate) => candidate.id === catalogItemId);
+  function addCatalogItem(vendorPrice?: string) {
+    const item = selectedCatalogMaterial;
     if (!item) return;
     const id = crypto.randomUUID();
     lineToFocus.current = id;
@@ -671,13 +719,14 @@ export default function EstimatesClient({
         ...current.lines,
         {
           id,
+          componentId: activePart.id,
           category: "material",
           description: item.name,
           sourceInventoryItemId: item.id,
           sourceInventoryName: item.name,
           quantity: "1",
           unit: item.unit,
-          unitCost: item.unitCost.toFixed(2),
+          unitCost: vendorPrice ?? item.unitCost.toFixed(2),
         },
       ],
     }));
@@ -697,7 +746,7 @@ export default function EstimatesClient({
   function addManualLine() {
     const line = makeBlankLine("labor");
     lineToFocus.current = line.id;
-    setDraft((current) => ({ ...current, status: "draft", lines: [...current.lines, line] }));
+    setDraft((current) => ({ ...current, status: "draft", lines: [...current.lines, { ...line, componentId: activePart.id }] }));
   }
 
   function removeLine(lineId: string) {
@@ -748,11 +797,13 @@ export default function EstimatesClient({
         ...(draft.id ? { estimateId: draft.id, expectedRevision: draft.revision } : {}),
         projectId: draft.projectId || null,
         title: draft.title.trim(),
+        jobDetails: editorDetails,
         description: draft.description.trim() || null,
         status,
         overheadPercent: draft.overheadPercent,
         markupPercent: draft.markupPercent,
-        lines: draft.lines.map(({ id: _id, extendedCost: _extendedCost, ...line }) => line),
+        production: parsePlan(plan,draft.lines.length,status==="reviewed"),
+        lines: draft.lines.map(({ id: _id, componentId: _part, extendedCost: _extendedCost, ...line }) => line),
       };
       const response = await fetch("/api/estimates", {
         method: draft.id ? "PATCH" : "POST",
@@ -833,9 +884,9 @@ export default function EstimatesClient({
         <MetricCard label="Estimated Profit" value={loading ? "…" : moneyFromCents(totals.profit)} color="#80D5A7" />
       </div>
 
-      {creatingMaterial && canManageEstimates && <MaterialEntryWindow onReturn={() => setCreatingMaterial(false)}
+      {creatingMaterial && canManageEstimates && <MaterialEntryWindow workspaceId={workspaceId} onReturn={() => setCreatingMaterial(false)}
         onSaved={id => {
-          setCatalog(parseCatalog(window.localStorage.getItem(inventoryStorageKey)));
+          sharedMaterials.refresh();
           if (!groupWindow) setCatalogItemId(id);
         }} />}
 
@@ -846,7 +897,7 @@ export default function EstimatesClient({
           setGroupWindow(null); setNotice("Group saved.");
         }} onAdd={(line, template) => {
           if (template) setGroups(current => [...current.filter(g => g.id !== template.id), template]);
-          setDraft(current => ({ ...current, status: "draft", lines: [...current.lines, line] }));
+          setDraft(current => ({ ...current, status: "draft", lines: [...current.lines, { ...line, componentId: activePart.id }] }));
           setEditorError(null); setGroupWindow(null);
         }} />}
       {settingsOpen && canManageEstimates && <LaborSettingsWindow key={workspaceId}
@@ -890,7 +941,7 @@ export default function EstimatesClient({
                   <option key={project.id} value={project.id}>{project.reference_number} · {project.name}</option>
                 ))}
               </select>
-              <span className="block text-xs text-[#A7C4DC]">You can link a project after the work is awarded.</span>
+              <span className="block text-xs text-[#A7C4DC]">An award can create a project using the project title below.</span>
             </label>
 
             <label className="space-y-2 text-sm text-[#A7C4DC]">
@@ -899,6 +950,27 @@ export default function EstimatesClient({
                 onChange={(event) => updateDraft("title", event.target.value)} placeholder="e.g. Conference table build" />
             </label>
           </div>
+
+          <label className="block space-y-2 text-sm text-[#A7C4DC]">
+            <span>Project title</span>
+            <input className={inputClass} value={editorDetails.projectTitle} maxLength={200}
+              disabled={!canManageEstimates || saving} placeholder="e.g. Test Project"
+              onChange={event => updateDraft("jobDetails", { ...editorDetails, projectTitle: event.target.value })} />
+          </label>
+
+          <fieldset className="grid gap-4 rounded-lg border border-[#284663] p-3 sm:grid-cols-2" disabled={!canManageEstimates || saving}>
+            <legend className="px-1 text-sm font-semibold text-[#E8F2FF]">Customer information</legend>
+            <label className="space-y-2 text-sm text-[#A7C4DC]">
+              <span>Customer name</span>
+              <input className={inputClass} value={editorDetails.customerName} maxLength={200}
+                onChange={event => updateDraft("jobDetails", { ...editorDetails, customerName: event.target.value })} />
+            </label>
+            <label className="space-y-2 text-sm text-[#A7C4DC]">
+              <span>Customer address</span>
+              <textarea className={inputClass} rows={2} value={editorDetails.customerAddress} maxLength={1000}
+                onChange={event => updateDraft("jobDetails", { ...editorDetails, customerAddress: event.target.value })} />
+            </label>
+          </fieldset>
 
           <label className="block space-y-2 text-sm text-[#A7C4DC]">
             <span>Scope notes</span>
@@ -914,9 +986,63 @@ export default function EstimatesClient({
             </label>
             {sharing && <p role="status" className="mt-1 text-xs">{feedStatus || "Sharing draft measurements as you edit."}</p>}
           </div>
-          <section className="space-y-3 border-t border-[#284663] pt-4">
-            <h3 className="text-base font-semibold">Cost lines</h3>
-            {draft.lines.length > 0 && <div className="overflow-x-auto rounded-xl border border-[#284663]">
+          <section data-estimate-components="sections" className="space-y-3 rounded-xl border border-[#315574] bg-[#0D2238] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div><h3 className="font-semibold text-[#ECF6FF]">Production components</h3>
+              <p className="text-xs text-[#BCD6EB]">Open a component to edit its materials, labor and other costs.</p></div>
+              <button type="button" disabled={lockedParts||parts.length>=100} onClick={()=>{
+                const id=crypto.randomUUID();
+                let n=parts.length+1;
+                while(parts.some(p=>p.name.trim().toLowerCase()==="component "+n))n++;
+                updateDraft("parts",[...parts,{id,name:"Component "+n,after:[]}]);
+                setChosenPart(id);setComponentCollapsed(false);setCatalogItemId("");
+                requestAnimationFrame(()=>{
+                  const field=document.querySelector<HTMLInputElement>('[data-component-editor="'+id+'"] input[maxlength="100"]');
+                  field?.focus();field?.select();field?.scrollIntoView({block:"center"});
+                });
+              }} className="rounded-lg border border-[#429E7E] bg-[#123C39] px-4 py-2 text-sm font-semibold text-[#94EAC3] disabled:opacity-40">+ Add Component</button>
+            </div>
+            {partRows.map((row,idx)=>{
+              const expanded=!componentCollapsed && row.id===activePart.id;
+              const cost=draft.lines.reduce((total,line,i)=>plan.owners[i]===row.id?total+lineCostCents(line):total,BigInt(0));
+              return <div key={row.id} className={"min-w-0 overflow-hidden rounded-xl border "+(expanded?"border-[#429E7E]":"border-[#375875]")}>
+                <button type="button" aria-expanded={expanded} aria-controls={"estimate-section-"+row.id}
+                  onClick={()=>{if(row.id!==activePart.id)setCatalogItemId("");setChosenPart(row.id);setComponentCollapsed(expanded);}}
+                  className="flex w-full flex-wrap items-center justify-between gap-3 bg-[#10283F] p-4 text-left hover:bg-[#173650] aria-expanded:bg-[#123B3B]">
+                  <span className="min-w-0 break-words font-semibold text-[#ECF6FF]">
+                    <span aria-hidden="true" className="mr-2 text-[#94EAC3]">{expanded?"▾":"▸"} {String(idx+1).padStart(2,"0")}</span>
+                    {row.name||"Untitled component"}
+                  </span>
+                  <span className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#C6DFF3]">
+                    <span>{row.lineCount} {row.lineCount===1?"line":"lines"}</span>
+                    <span>{row.hours} hr</span><span>{row.share===null?"Labor share pending":row.share+"% of labor"}</span>
+                    <span className="font-semibold text-[#94EAC3]">{moneyFromCents(cost)} direct</span>
+                  </span>
+                </button>
+                <div id={"estimate-section-"+row.id} hidden={!expanded}>
+                {expanded&&<div className="space-y-4 p-4" data-component-editor={row.id}>
+                  <div className="flex flex-wrap items-end gap-3">
+              <label className="min-w-0 flex-1 text-sm text-[#B6D0E8]">Component name
+                <input className={inputClass} disabled={lockedParts} maxLength={100} value={activePart.name}
+                  onChange={e=>editPart({name:e.target.value})} placeholder="Tabletop, steel base, final assembly" />
+              </label>
+              {parts.length>1&&<button type="button" className="rounded-lg border border-[#795568] px-3 py-2 text-sm text-[#FFC3C9] disabled:opacity-40"
+                disabled={lockedParts||plan.owners.includes(activePart.id)||parts.some(p=>p.after.includes(activePart.id))}
+                onClick={()=>{const keep=parts.filter(p=>p.id!==activePart.id);updateDraft("parts",keep);setChosenPart(keep[0].id);setComponentCollapsed(false);}}>Remove empty component</button>}
+            </div>
+            {parts.length>1&&<>
+              <details className="text-sm text-[#BAD3EA]"><summary className="cursor-pointer">Start after · {activePart.after.length?activePart.after.map(id=>parts.find(p=>p.id===id)?.name).join(", "):"No dependencies"}</summary>
+                {parts.filter(p=>p.id!==activePart.id).map(p=><label key={p.id} className="mt-2 flex items-center gap-2">
+                  <input type="checkbox" disabled={lockedParts} checked={activePart.after.includes(p.id)}
+                    onChange={e=>editPart({after:e.target.checked?[...activePart.after,p.id]:activePart.after.filter(id=>id!==p.id)})}/>{p.name}
+                </label>)}
+              </details>
+              <p className="text-xs text-[#A7C4DC]">Move existing lines using their component dropdown. Clear lines and dependencies before removing a component. {partRows.some(r=>r.share===null)&&"Labor shares need hourly labor on every component."}</p>
+              </>}
+                  <section className="space-y-3 border-t border-[#284663] pt-4">
+                    <h4 className="text-sm font-semibold">Cost lines</h4>
+                    {!row.lineCount&&<p className="text-sm text-[#B6D0E8]">Add a material, labor or other cost below to start this component.</p>}
+                    {draft.lines.some((_,i)=>plan.owners[i]===activePart.id) && <div className="overflow-x-auto rounded-xl border border-[#284663]">
               <table className="w-full min-w-[900px] border-collapse text-left text-sm">
                 <thead className="bg-[#142E49] text-xs uppercase tracking-wide text-[#A7C7E2]">
                   <tr>
@@ -929,6 +1055,7 @@ export default function EstimatesClient({
                 </thead>
                 <tbody>
                   {draft.lines.map((line, index) => {
+                    if(plan.owners[index]!==activePart.id)return null;
                     const isLabor = line.category === "labor" && !line.group;
                     const lineNumber = <th scope="row" rowSpan={isLabor ? 2 : 1} className="px-3 py-3 align-top tabular-nums">{index + 1}</th>;
                     const extendedCents = lineCostCents(line);
@@ -987,6 +1114,10 @@ export default function EstimatesClient({
                         <td className="px-3 py-3">
                           <input aria-label={`Description for ${line.description || "line item"}`} className={inputClass} maxLength={240} value={line.description} placeholder={line.shopProcess === "Assembly" ? "Assembly type, e.g. drawer box" : undefined} disabled={!canManageEstimates || saving}
                             onChange={(event) => updateLine(line.id, { description: event.target.value })} />
+                          {parts.length>1&&<select aria-label={`Component for line ${index+1}`} className={inputClass+" mt-2"} disabled={lockedParts}
+                            value={plan.owners[index]} onChange={e=>updateLine(line.id,{componentId:e.target.value})}>
+                            {parts.map(p=><option key={p.id} value={p.id}>{p.name||"Untitled"}</option>)}
+                          </select>}
                           {line.group && <GroupBreakdown line={line} />}
                           {line.sourceInventoryName && <p className="mt-1 text-[11px] text-[#91ACC5]">Inventory snapshot: {line.sourceInventoryName}</p>}
                         </td>
@@ -1002,17 +1133,22 @@ export default function EstimatesClient({
                 </tbody>
               </table>
             </div>}
-            <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_auto]">
+
+                    <p className="text-sm font-semibold text-[#94EAC3]">Add to {row.name||"this component"}</p>
+                    <div className="grid min-w-0 grid-cols-1 gap-3">
               <label className="space-y-2 text-sm text-[#A7C4DC]">
-                <span>Inventory item</span>
-                <select className={inputClass} value={catalogItemId} onChange={(event) => setCatalogItemId(event.target.value)} disabled={!canManageEstimates || saving || loadingCatalog}>
-                  <option value="">{loadingCatalog ? "Loading local Inventory catalog..." : "Select an Inventory item to snapshot"}</option>
-                  {catalog.map((item) => <option key={item.id} value={item.id}>{item.name}{item.sku ? ` · ${item.sku}` : ""} · {item.quantity} {item.unit} available</option>)}
+                <span>Material catalog</span>
+                <select className={inputClass+" w-full min-w-0 max-w-full"} value={catalogItemId} onChange={(event) => setCatalogItemId(event.target.value)} disabled={!canManageEstimates || saving || loadingCatalog}>
+                  <option value="">{loadingCatalog ? "Loading material catalog..." : "Select a material"}</option>
+                  {catalog.map((item) => <option key={item.id} value={item.id}>{item.name}{item.sku ? ` · ${item.sku}` : ""} · {`$${item.unitCost.toFixed(2)} / ${item.unit}`}</option>)}
                 </select>
               </label>
-              <div className="flex items-end gap-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-3">
                 <CreateMaterialButton onClick={() => setCreatingMaterial(true)} />
-                <ActionButton type="button" variant="secondary" onClick={addCatalogItem} disabled={!canManageEstimates || !catalogItemId || saving}>Add Material</ActionButton>
+                {sharedMaterials.error&&<p role="alert">{sharedMaterials.error}</p>}<button type="button" className="text-xs text-[#9DCCFF] underline" onClick={()=>{sharedMaterials.refresh();setQuoteRefresh(v=>v+1)}}>Refresh catalog and quotes</button>
+                <MaterialPricePicker key={JSON.stringify([quoteRefresh, workspaceId, catalogItemId, selectedCatalogMaterial?.sku, selectedCatalogMaterial?.unit])}
+                  workspaceId={workspaceId} material={selectedCatalogMaterial}
+                  disabled={!canManageEstimates || saving} onAdd={addCatalogItem} />
                 <ActionButton type="button" variant="secondary" onClick={addManualLine} disabled={!canManageEstimates || saving}>Add Cost Line</ActionButton>
               </div>
             </div>
@@ -1028,6 +1164,12 @@ export default function EstimatesClient({
                 </optgroup>)}
               </select>
             </label>
+
+                  </section>
+                </div>}
+                </div>
+              </div>;
+            })}
           </section>
 
           <details className="space-y-3 border-y border-[#284663] py-3">
@@ -1103,3 +1245,7 @@ export default function EstimatesClient({
     </ModulePage>
   );
 }
+
+// Workspace material catalog 063
+
+// Estimate supplier comparison v1

@@ -1,4 +1,5 @@
 "use client";
+import ChecklistBoard, { type Card as BoardCard, overall, laneName } from "@/components/projects/ChecklistBoard";
 
  function getProjectDeadline(
   targetDate: string | null | undefined,
@@ -621,6 +622,7 @@ export default function ProjectsClient({
   selectedProjectId?: string;
 }) {
   const showBoard = view === "maker";
+  const [workflowCards,setWorkflowCards]=useState<BoardCard[]>([]);
   const [showArchivedProjects, setShowArchivedProjects] = useState(false);
   const [portfolioSearch, setPortfolioSearch] = useState("");
   const [portfolioPriority, setPortfolioPriority] = useState("all");
@@ -1149,6 +1151,8 @@ const projectAttentionList = databaseProjects
       </article>
     );
   };
+  const workflowBoard = <ChecklistBoard workspaceId={workspaceId} edit={canManageProjects}
+    maker={showBoard} selected={selectedProjectId} cards={workflowCards} setCards={setWorkflowCards} count={databaseProjects.length} />;
   const portfolio = (
     <section className="mt-8 rounded-2xl border border-[#294B6C] bg-[#0C2036] p-4 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
@@ -1156,7 +1160,7 @@ const projectAttentionList = databaseProjects
             {showBoard ? (
               selectedProjectId && <Link href="/maker" className="text-sm font-semibold text-[#93C5FD] hover:underline">Show all projects</Link>
             ) : (
-              <Link href="/maker" className="text-sm font-semibold text-[#93C5FD] hover:underline">Open board in Maker</Link>
+              <Link href="/maker" className="text-sm font-semibold text-[#93C5FD] hover:underline">Open Maker queue</Link>
             )}
           </div>
           <div className="mt-5 flex flex-wrap gap-3">
@@ -1218,13 +1222,7 @@ const projectAttentionList = databaseProjects
             </div>
             </>
           ) : (
-            <div className="mt-6 overflow-x-auto rounded-xl border border-[#284663]"><table className="w-full min-w-[900px] text-left text-sm"><thead className="bg-[#142E49] text-xs uppercase tracking-wider text-[#A7C7E2]"><tr><th className="p-4">Project</th><th className="p-4">Stage</th><th className="p-4">Status</th><th className="p-4">Priority</th><th className="p-4 text-right">Project Value (USD)</th><th className="p-4">Progress</th><th className="p-4">Workspace</th></tr></thead><tbody>{portfolioProjects.map((project) => { const tasks = projectTaskMap.get(project.id) ?? []; const done = tasks.filter((task) => task.completed).length; return <tr key={project.id} className="border-t border-[#284663] text-[#E8F2FF]"><td className="p-4"><span className="block text-xs text-[#8ABAF1]">{project.reference_number}</span><span className="font-semibold">{project.name}</span></td><td className="p-4 capitalize">{portfolioStage(project)}</td><td className="p-4">{statusNames[project.status]}</td><td className="p-4 capitalize">{project.priority}</td><td className="p-4 whitespace-nowrap text-right font-semibold tabular-nums text-[#6EE7B7]">{displayProjectValue(project.project_value)}</td><td className="p-4">{postgresWorkspaceLoading
-  ? "Loading..."
-  : postgresWorkspaceError
-    ? "Unavailable"
-    : `${tasks.length
-        ? Math.round(done / tasks.length * 100)
-        : 0}%`}</td><td className="p-4"><Link href={`/projects/${project.id}`} className="font-semibold text-[#93C5FD] hover:underline">Open project</Link><Link href={`/maker?projectId=${encodeURIComponent(project.id)}`} className="mt-1 block text-xs text-[#93C5FD] hover:underline">Open in Maker</Link></td></tr>; })}</tbody></table>{portfolioProjects.length === 0 && <p className="p-6 text-sm text-[#A7C7E2]">No matching projects.</p>}</div>
+            <div className="mt-6 overflow-x-auto rounded-xl border border-[#284663]"><table className="w-full min-w-[900px] text-left text-sm"><thead className="bg-[#142E49] text-xs uppercase tracking-wider text-[#A7C7E2]"><tr><th className="p-4">Project</th><th className="p-4">Stage</th><th className="p-4">Status</th><th className="p-4">Priority</th><th className="p-4 text-right">Project Value (USD)</th><th className="p-4">Progress</th><th className="p-4">Workspace</th></tr></thead><tbody>{portfolioProjects.map((project) => { const card=workflowCards.find(c=>c.id===project.id); return <tr key={project.id} className="border-t border-[#284663] text-[#E8F2FF]"><td className="p-4"><span className="block text-xs text-[#8ABAF1]">{project.reference_number}</span><span className="font-semibold">{project.name}</span></td><td className="p-4 capitalize">{laneName(card?.stage??portfolioStage(project))}</td><td className="p-4">{statusNames[project.status]}</td><td className="p-4 capitalize">{project.priority}</td><td className="p-4 whitespace-nowrap text-right font-semibold tabular-nums text-[#6EE7B7]">{displayProjectValue(project.project_value)}</td><td className="p-4">{project.status==="completed" || project.workflow_stage==="completed" ? "100%" : overall(card)}</td><td className="p-4"><Link href={`/projects/${project.id}`} className="font-semibold text-[#93C5FD] hover:underline">Open project</Link><Link href={`/maker?projectId=${encodeURIComponent(project.id)}`} className="mt-1 block text-xs text-[#93C5FD] hover:underline">Open in Maker</Link></td></tr>; })}</tbody></table>{portfolioProjects.length === 0 && <p className="p-6 text-sm text-[#A7C7E2]">No matching projects.</p>}</div>
           )}
         </section>
   );
@@ -1233,7 +1231,7 @@ const projectAttentionList = databaseProjects
     return (
       <ModulePage>
         <ModuleHeader module={getModuleDefinition("maker")} />
-        {portfolio}
+        {workflowBoard}
       </ModulePage>
     );
   }
@@ -1594,6 +1592,7 @@ const projectAttentionList = databaseProjects
     </div>
   </section>
 )}
+        {workflowBoard}
         {portfolio}
       </div>
 

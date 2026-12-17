@@ -5,7 +5,8 @@ import { MaterialEntryContext } from "./materialEntryContext";
 
 const InventoryPage = lazy(() => import("../inventory/page"));
 
-export function MaterialEntryWindow({ onSaved, onReturn }: {
+export function MaterialEntryWindow({ workspaceId, onSaved, onReturn }: {
+  workspaceId: string;
   onSaved: (id: string) => void;
   onReturn: () => void;
 }) {
@@ -31,7 +32,7 @@ export function MaterialEntryWindow({ onSaved, onReturn }: {
     </header>
     <div className="p-4">{savedName
       ? <p role="status">{savedName} was saved to Inventory and is available in this estimate.</p>
-      : <MaterialEntryContext.Provider value={{ dirty, onSaved(id, name) {
+      : <MaterialEntryContext.Provider value={{ workspaceId, dirty, onSaved(id, name) {
           dirty.current = false;
           setSavedName(name);
           onSaved(id);
