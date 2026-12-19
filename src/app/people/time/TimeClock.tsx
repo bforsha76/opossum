@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
+import { Fragment, useSyncExternalStore, useEffect, useRef, useState, type FormEvent } from "react";
 import { ModuleHeader, ModulePage } from "@/components/ui/OpossumUI";
 import { getModuleDefinition } from "@/lib/config/modules";
 
@@ -54,8 +54,17 @@ async function load(workspaceId: string, selection: Selection, signal?: AbortSig
 }
 
 export default function TimeClock({ workspaceId }: { workspaceId: string }) {
-  const [filter, setFilter] = useState<Selection>({ date: "", zone: "" });
-  const [selection, setSelection] = useState<Selection | null>(null);
+  return <WorkspaceClock key={workspaceId} workspaceId={workspaceId} />;
+}
+
+const subscribe = () => () => {};
+function WorkspaceClock({ workspaceId }: { workspaceId: string }) {
+  const mounted = useSyncExternalStore(subscribe, () => true, () => false);
+  const [filter, setFilter] = useState<Selection>(() => {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    return { date: dayInZone(zone), zone };
+  });
+  const [selection, setSelection] = useState<Selection>(filter);
   const [result, setResult] = useState<ShiftView | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -67,17 +76,8 @@ export default function TimeClock({ workspaceId }: { workspaceId: string }) {
   const retry = useRef<{ signature: string; id: string } | null>(null);
 
   useEffect(() => {
-    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-    const current = { date: dayInZone(zone), zone };
-    setFilter(current);
-    setSelection(current);
-  }, []);
-
-  useEffect(() => {
-    if (!selection) return;
     const controller = new AbortController();
-    setLoading(true);
-    setError("");
+
     void load(workspaceId, selection, controller.signal).then((data) => {
       if (!controller.signal.aborted) setResult(data);
     }).catch((cause: unknown) => {
@@ -92,7 +92,7 @@ export default function TimeClock({ workspaceId }: { workspaceId: string }) {
   }, [workspaceId, selection]);
 
   async function save(action: Action, target?: string, details: { projectId?: string; allocations?: Allocation[] } = {}) {
-    if (!selection || loading || lock.current) return;
+    if (loading || lock.current) return;
     lock.current = true;
     setBusy(true);
     setError("");
@@ -130,6 +130,7 @@ export default function TimeClock({ workspaceId }: { workspaceId: string }) {
   function applyFilter(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setLoading(true);
+    setError("");
     setSelection({ date: filter.date, zone: filter.zone.trim() });
   }
 
@@ -186,14 +187,14 @@ export default function TimeClock({ workspaceId }: { workspaceId: string }) {
         <h2 id="shift-review-heading" className="text-xl font-semibold">{result?.canReview ? "Daily Labor Review" : "Shift History"}</h2>
         <form onSubmit={applyFilter} className="mt-3 flex flex-wrap items-end gap-3">
           <label className="text-sm">Day
-            <input required type="date" value={filter.date} disabled={busy} className={input}
+            <input required type="date" value={mounted ? filter.date : ""} disabled={busy} className={input}
               onChange={(event) => setFilter({ ...filter, date: event.target.value })} />
           </label>
           <label className="text-sm">Time zone
-            <input required value={filter.zone} disabled={busy} className={input} placeholder="America/Chicago"
+            <input required value={mounted ? filter.zone : ""} disabled={busy} className={input} placeholder="America/Chicago"
               onChange={(event) => setFilter({ ...filter, zone: event.target.value })} />
           </label>
-          <button type="submit" disabled={busy || !selection} className={button}>Load shifts</button>
+          <button type="submit" disabled={busy || !mounted} className={button}>Load shifts</button>
         </form>
         {loading && result && <p role="status" className="mt-3 text-sm">Refreshing shifts…</p>}
         {result && !loading && (

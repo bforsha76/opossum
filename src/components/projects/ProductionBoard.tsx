@@ -99,10 +99,18 @@ function productionSummary(jobs:Job[]){
 }
 import ChangeQueue from "@/components/ChangeQueue";
 export default function ProductionBoard({workspaceId,edit,selected}:{workspaceId:string;edit:boolean;selected?:string}){
+  return <WorkspaceProduction key={workspaceId} {...{workspaceId,edit,selected}}/>;
+}
+function WorkspaceProduction({workspaceId,edit,selected}:{workspaceId:string;edit:boolean;selected?:string}){
   const [jobs,setJobs]=useState<Job[]>([]);
   const viewKey="opossum.maker.view."+workspaceId;
   const [matrix,setMatrix]=useState(false);
-  useEffect(()=>{try{setMatrix(localStorage.getItem(viewKey)==="matrix")}catch{setMatrix(false)}},[viewKey]);
+  useEffect(()=>{
+    const frame=requestAnimationFrame(()=>{
+      try{setMatrix(localStorage.getItem(viewKey)==="matrix")}catch{/* Session only */}
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[viewKey]);
   function switchView(next:boolean){
     setMatrix(next);
     try{localStorage.setItem(viewKey,next?"matrix":"kanban")}catch{/* Session only */}
@@ -116,7 +124,6 @@ export default function ProductionBoard({workspaceId,edit,selected}:{workspaceId
   const [notice,setNotice]=useState("");
   useEffect(()=>{
     const controller=new AbortController();
-    setBusy(true);setError("");
     fetch(endpoint+"&workspaceId="+encodeURIComponent(workspaceId),{signal:controller.signal,cache:"no-store"})
       .then(async r=>{
         const data=await r.json();
@@ -190,7 +197,7 @@ export default function ProductionBoard({workspaceId,edit,selected}:{workspaceId
         {filter&&!jobs.some(j=>j.id===filter)&&<option value={filter}>Selected project</option>}
         {jobs.map(j=><option key={j.id} value={j.id}>{j.ref} · {j.name}</option>)}
       </select>
-      <button className={control} disabled={busy} onClick={()=>{setNotice("");setVersion(v=>v+1);}}>{busy?"Updating…":"Refresh board"}</button>
+      <button className={control} disabled={busy} onClick={()=>{setBusy(true);setError("");setNotice("");setVersion(v=>v+1);}}>{busy?"Updating…":"Refresh board"}</button>
     </header>
     {notice&&<p role="status" className="text-sm text-[#81E4BF]">{notice}</p>}
     {error&&<p role="alert" className="text-[#FFB5AB]">{error}</p>}

@@ -1,5 +1,5 @@
 "use client";
-import {useEffect,useRef,useState} from "react";
+import {useCallback,useSyncExternalStore,useEffect,useRef,useState} from "react";
 import {useRouter,usePathname} from "next/navigation";
 import {OPOSSUM_MODULES} from "@/lib/config/modules";
 
@@ -25,26 +25,30 @@ export default function ModuleShortcuts({collapsed}:{collapsed:boolean;path:stri
  onClick={()=>window.dispatchEvent(new Event("opossum-key-help"))}>
  <kbd className="rounded border border-[#547494] px-1.5">?</kbd><span className={collapsed?"md:sr-only":""}>Shortcuts · v4</span></button>;
 }
+const subscribePlatform=()=>()=>{};
+function observeHelp(update:()=>void){
+ const observer=new MutationObserver(update);
+ observer.observe(document.body,{childList:true,subtree:true});
+ return ()=>observer.disconnect();
+}
 export function GlobalModuleKeys(){
  const router=useRouter(),path=usePathname();
  const enabled=!!path&&(shortcuts.some(h=>h===path||path.startsWith(h+"/"))||path==="/activity");
- const [fallback,setFallback]=useState(false);
+ const fallback=useSyncExternalStore(observeHelp,()=>!document.querySelector("[data-key-help]"),()=>false);
  const [status,report]=useState("Press G, release it, then press 1 for the first sidebar module.");
  const dialog=useRef<HTMLDialogElement>(null);
  const dirty=useRef(false);
- const [mac,setMac]=useState(false);
- useEffect(()=>{setMac(/Mac|iPad|iPhone/.test(navigator.platform));},[]);
- function navigate(n:number){
+ const mac=useSyncExternalStore(subscribePlatform,()=>/Mac|iPad|iPhone/.test(navigator.platform),()=>false);
+ const navigate=useCallback((n:number)=>{
    const dest=entries.find(x=>x.n===n);
    if(!dest)return;
    if(dest.href===path&&!window.location.search){dialog.current?.close();return;}
    if(dirty.current&&!window.confirm("You edited fields on this page. Any unsaved changes may be lost. Switch modules?"))return;
    dialog.current?.close();
    router.push(dest.href);
- }
+ },[path,router]);
  useEffect(()=>{
    if(!enabled)return;
-   setFallback(!document.querySelector("[data-key-help]"));
    dirty.current=false;
    function show(){dialog.current?.showModal();}
    window.addEventListener("opossum-key-help",show);
@@ -105,7 +109,7 @@ export function GlobalModuleKeys(){
      window.removeEventListener("keydown",onKey,true);
      window.removeEventListener("opossum-key-help",show);
    };
- },[path,enabled,router]);
+ },[path,enabled,navigate]);
  if(!enabled)return null;
  return <>
    {fallback&&<button type="button" className="fixed bottom-3 right-3 z-40 rounded-lg bg-[#183850] p-2 text-xs text-white" onClick={()=>dialog.current?.showModal()}>Shortcuts · v4</button>}

@@ -7,30 +7,31 @@ type Item={plan?:Package|null;id:string;ref:string;name:string;num:number;seq:nu
 const url="/api/projects/change-handoffs";
 export default function ChangeQueue({workspaceId,team,show}:{workspaceId:string;team:"purchase"|"maker";show?:(id:string)=>void}){
  const [items,set]=useState<Item[]>([]),[message,say]=useState(""),[busy,wait]=useState(false),[draft,edit]=useState<Record<string,string>>({});
- const serial=useRef(0),saving=useRef(false);
+ const serial=useRef({value:0}),saving=useRef(false);
  const maker=team==="maker",title=maker?"Maker":"Purchasing",other=maker?"Purchasing":"Maker";
  const load=useCallback(async(row?:Item,note?:string)=>{
   if(saving.current)return;
-  const id=++serial.current;
+  const id=++serial.current.value;
   if(row){saving.current=true;wait(true);say("")}
   try{
    const res=await fetch(url+(row?"":"?"+new URLSearchParams({workspaceId,team})),row?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({workspaceId,team,projectId:row.id,num:row.num,seq:row.seq,note})}:{cache:"no-store"});
-   if(id!==serial.current)return;
+   if(id!==serial.current.value)return;
    if(res.status===403&&!row){set([]);say("");return}
    const data=await res.json();
-   if(id!==serial.current)return;
+   if(id!==serial.current.value)return;
    if(!res.ok)throw Error(data.error);
    set(data.rows);
    if(row)say(data.finished?"Both teams confirmed. Handoff complete.":title+" confirmed. Waiting for "+other+".");
    else say("");
-  }catch(e){if(id===serial.current)say(e instanceof Error?e.message:"Refresh the queue.")}
+  }catch(e){if(id===serial.current.value)say(e instanceof Error?e.message:"Refresh the queue.")}
   finally{if(row){saving.current=false;wait(false)}}
  },[workspaceId,team,title,other]);
  useEffect(()=>{
+  const sequence=serial.current;
   const refresh=()=>{if(!document.hidden)void load()};
   refresh();const timer=setInterval(refresh,60000);
   window.addEventListener("focus",refresh);
-  return ()=>{serial.current++;clearInterval(timer);window.removeEventListener("focus",refresh)};
+  return ()=>{sequence.value++;clearInterval(timer);window.removeEventListener("focus",refresh)};
  },[load]);
  if(!items.length&&!message)return null;
  const accent=maker?"#f29991":"#75d2fc";

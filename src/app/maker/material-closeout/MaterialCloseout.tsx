@@ -15,6 +15,12 @@ const format = (value: string) => value.replace(/(\.\d*?)0+$/, "$1").replace(/\.
 export default function MaterialCloseout({ workspaceId, projectId, canConfirm }: {
   workspaceId: string; projectId: string; canConfirm: boolean;
 }) {
+  return <ProjectMaterials key={workspaceId+":"+projectId} {...{workspaceId,projectId,canConfirm}} />;
+}
+
+function ProjectMaterials({workspaceId,projectId,canConfirm}: {
+  workspaceId: string; projectId: string; canConfirm: boolean;
+}) {
   const [data, setData] = useState<Data | null>(null);
   const [scrap, setScrap] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
@@ -27,15 +33,20 @@ export default function MaterialCloseout({ workspaceId, projectId, canConfirm }:
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || "Could not load the material totals.");
     if (signal?.aborted) return;
+    return result as Data;
+  }, [workspaceId, projectId]);
+
+  function receive(result?: Data) {
+    if (!result) return;
     setData(result);
-    const saved = (result as Data).latest?.snapshot.materials;
+    const saved = result.latest?.snapshot.materials;
     if (saved) setScrap(current => Object.keys(current).length ? current :
       Object.fromEntries(saved.map(row => [row.itemId, format(row.scrap)])));
-  }, [workspaceId, projectId]);
+  }
 
   useEffect(() => {
     const controller = new AbortController();
-    void load(controller.signal).catch(cause => {
+    void load(controller.signal).then(result => { if (!controller.signal.aborted) receive(result); }).catch(cause => {
       if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Could not load the material totals.");
     });
     return () => controller.abort();
@@ -45,7 +56,7 @@ export default function MaterialCloseout({ workspaceId, projectId, canConfirm }:
     setBusy(true);
     setError("");
     try {
-      await load();
+      receive(await load());
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not refresh material totals.");
     } finally {
@@ -74,7 +85,7 @@ export default function MaterialCloseout({ workspaceId, projectId, canConfirm }:
       if (!response.ok) throw new Error(result.error || "Could not confirm this material closeout.");
       setNotice("Material closeout saved to Knowledge.");
       try {
-        await load();
+        receive(await load());
       } catch {
         setError("Refresh to see the saved record.");
       }

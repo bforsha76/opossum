@@ -22,13 +22,17 @@ export default function ModuleReturn() {
   useEffect(() => {
     const here = stopFor(path || "", location.pathname + location.search + location.hash);
     const trail = stack.current;
-    if (!here) { trail.length=0; setLink(null); return; }
+    function publish(next: Stop|null) {
+      const frame = requestAnimationFrame(() => setLink(next));
+      return () => cancelAnimationFrame(frame);
+    }
+    if (!here) { trail.length=0; return publish(null); }
     const index = trail.findIndex(s => s.root === here.root);
     if (index >= 0) trail.splice(index);
     if (!trail.length && here.root === "/suppliers" && new URLSearchParams(query).get("from")==="projects")
       trail.push({root:"/projects",name:"Projects",href:"/projects"});
     trail.push(here);
-    setLink(here.root === "/" ? null : trail[trail.length-2] ?? null);
+    return publish(here.root === "/" ? null : trail[trail.length-2] ?? null);
   }, [path,query]);
   if (!link) return null;
   return <nav aria-label="Return to previous module" className="fixed bottom-4 right-4 z-40 flex items-center rounded-xl border border-[#416D91] bg-[#10263E] text-sm font-semibold text-[#B9DFFF] shadow-xl">

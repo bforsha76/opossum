@@ -25,11 +25,19 @@ export default function ChecklistBoard({workspaceId,edit,maker=false,selected,ca
  const [busy,setBusy]=useState(true);
  const [error,setError]=useState("");
  const [version,setVersion]=useState(0);
+ const [routeReview,reviewRoute]=useState<{card:Card;task:Task}|null>(null);
+ const requestKey=JSON.stringify([workspaceId,version,count,maker]);
+ const [lastRequest,setLastRequest]=useState(requestKey);
+ if(lastRequest!==requestKey){
+   setLastRequest(requestKey);
+   setBusy(true);
+   setError("");
+   reviewRoute(null);
+ }
  const url="/api/projects/checklist";
  useEffect(()=>{
    if(maker)return;
    const controller=new AbortController();
-   setBusy(true);setError("");
    fetch(url+"?workspaceId="+encodeURIComponent(workspaceId),{cache:"no-store",signal:controller.signal})
     .then(async r=>{const data=await r.json();if(!r.ok)throw new Error(data.error);if(!controller.signal.aborted)setCards(data);})
     .catch(e=>{if(!controller.signal.aborted)setError(e.message);})
@@ -37,7 +45,6 @@ export default function ChecklistBoard({workspaceId,edit,maker=false,selected,ca
    return ()=>controller.abort();
  },[workspaceId,version,count,setCards,maker]);
  if(maker)return <ProductionBoard workspaceId={workspaceId} edit={edit} selected={selected}/>;
- const [routeReview,reviewRoute]=useState<{card:Card;task:Task}|null>(null);
  async function check(card:Card,t:Task,action="check"){
    if(!busy&&edit&&!t.done&&t.step===7&&action==="check"){
      reviewRoute({card,task:t});return;

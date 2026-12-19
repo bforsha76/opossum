@@ -17,19 +17,21 @@ function timerClock(seconds:number) {
 export default function EstimateTime() {
   const [view,setView] = useState<View|null>(null);
   const [selected,select] = useState("");
-  const [date,setDate] = useState("");
+  const [date,setDate] = useState(localDate);
   const [hours,setHours] = useState("");
   const [error,setError] = useState("");
   const [notice,setNotice] = useState("");
   const [busy,setBusy] = useState(false);
   const [version,refresh] = useState(0);
   const [now,setNow] = useState(0);
-  useEffect(()=>{setDate(localDate());},[]);
+  function reload() {
+    setView(null);
+    setError("");
+    refresh(v=>v+1);
+  }
   useEffect(()=>{
     const controller = new AbortController();
     const query = new URLSearchParams(window.location.search);
-    setView(null);
-    setError("");
     async function load() {
       const res = await fetch("/api/estimates/time?"+query,{signal:controller.signal,cache:"no-store"});
       const data = await res.json();
@@ -70,16 +72,16 @@ export default function EstimateTime() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Could not save time.");
       sessionStorage.removeItem(storageKey);
-      setHours(""); setView(null);
+      setHours("");
       setNotice(action === "start" ? "Timer started." : "Time recorded.");
-      refresh(v=>v+1);
+      reload();
     } catch (e) {setError(e instanceof Error ? e.message : "Could not save time.");}
     finally {setBusy(false);}
   }
   return <main className="mx-auto max-w-3xl space-y-5 rounded-2xl bg-[#0B1D30] p-6 text-[#E8F2FF]">
     <a href="/estimate" className="text-[#91C8FF] underline">Return to Estimates</a>
     <h1 className="text-2xl font-bold">{view?.title || "Shop time"}</h1>
-    {error && <p role="alert">{error} <button className={button} onClick={()=>refresh(v=>v+1)}>Refresh</button></p>}
+    {error && <p role="alert">{error} <button className={button} onClick={reload}>Refresh</button></p>}
     {notice && <p role="status">{notice}</p>}
     {!view && !error && <p>Loading shop time…</p>}
     {view?.active && <section className="space-y-3 rounded-xl border border-[#416381] p-4">

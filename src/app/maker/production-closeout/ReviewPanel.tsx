@@ -9,11 +9,13 @@ const field="mt-1 block w-full rounded-lg border border-[#426380] bg-[#08182C] p
 const panel="space-y-3 rounded-xl border border-[#325675] bg-[#10253D] p-5";
 type Data=Review&{closed?:boolean;actual?:Actual};
 export default function ReviewPanel({workspaceId,projectId}:{workspaceId:string;projectId:string}){
+ return <ProjectReview key={workspaceId+":"+projectId} workspaceId={workspaceId} projectId={projectId}/>;
+}
+function ProjectReview({workspaceId,projectId}:{workspaceId:string;projectId:string}){
  const [d,set]=useState<Data|null>(null),[a,edit]=useState(blank),[error,fail]=useState(""),[busy,wait]=useState(false);
  const endpoint="/api/projects/production-closeout";
  useEffect(()=>{
   const c=new AbortController();
-  set(null);fail("");
   void fetch(endpoint+"?"+new URLSearchParams({workspaceId,projectId}),{cache:"no-store",signal:c.signal}).then(async res=>{
    const data=await res.json();
    if(!res.ok)throw Error(data.error);

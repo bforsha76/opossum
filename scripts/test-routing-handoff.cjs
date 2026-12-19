@@ -5,7 +5,7 @@ const {stripTypeScriptTypes}=require("node:module");
 const read=f=>readFileSync(f,"utf8");
 const source=["src/lib/estimates/production.ts","src/lib/maker/work.ts","src/lib/maker/load.ts"]
  .map(f=>read(f).replace(/^import .*$/gm,"").replace(/^export /gm,"")).join("\n");
-const {change,earned,loadJobs,progress,cleanPlan,waiting}=new Function("createHash",
+const {change,loadJobs}=new Function("createHash",
  stripTypeScriptTypes(source,{mode:"transform"})+";return {change,earned,loadJobs,progress,cleanPlan,waiting}")(require("node:crypto").createHash);
 async function verify(){
  const state=[];

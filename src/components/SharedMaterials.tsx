@@ -22,10 +22,11 @@ export function useMaterialCatalog(workspaceId?:string){
  const serial=useRef(0);
  const data=workspaceId&&workspaceId!==result?.workspaceId?undefined:result;
  useEffect(()=>{
+   let active=true;
    const n=++serial.current;
-   void catalogRequest(workspaceId).then(x=>{if(serial.current===n){setResult(x);setError("")}})
-     .catch(e=>{if(serial.current===n){setResult(undefined);setError(e.message)}});
-   return ()=>{serial.current++};
+   void catalogRequest(workspaceId).then(x=>{if(active&&serial.current===n){setResult(x);setError("")}})
+     .catch(e=>{if(active&&serial.current===n){setResult(undefined);setError(e.message)}});
+   return ()=>{active=false};
  },[workspaceId,attempt]);
  async function save(action:string,items:unknown[]){
    if(!data?.manage)throw Error("An owner or admin can update the shared catalog.");
