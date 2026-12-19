@@ -134,7 +134,7 @@ export default function LoginPage() {
               Create an account
             </Link>
           </p>
-        </form>
+        <p className="mt-4 text-center"><a className="text-[#a5d4ff] underline" href="/forgot-password">Forgot password?</a></p></form>
 
         <p className="mt-6 text-center text-xs text-slate-500">
           Powered by Opossum CORE · Fibonatree

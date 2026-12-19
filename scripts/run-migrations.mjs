@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 import nextEnv from "@next/env";
+import { reconcileLegacyMigration054 } from "./reconcile-legacy-054.mjs";
 
 const { loadEnvConfig } = nextEnv;
 
@@ -22,33 +23,73 @@ const migrationsDirectory = path.resolve(
 const connectionString = process.env.DATABASE_URL;
 const dryRun = process.argv.includes("--dry-run");
 const migrationTest = process.argv.includes("--migration-test");
+const installTest = process.argv.includes("--install-test");
 
-const expectedDatabase = migrationTest
-  ? "opossum_dev_migration_test"
-  : "opossum_dev";
+const reconcileLegacy054 = process.argv.includes("--reconcile-legacy-054");
+
+const allowedArguments = new Set([
+  "--reconcile-legacy-054",
+  "--dry-run",
+  "--migration-test",
+  "--install-test",
+]);
+
+for (const argument of process.argv.slice(2)) {
+  if (!allowedArguments.has(argument)) {
+    throw new Error("Unknown migration argument: " + argument);
+  }
+}
+
+if (migrationTest && installTest) {
+  throw new Error("Conflicting migration execution modes.");
+}
+
+if (reconcileLegacy054 && (migrationTest || installTest)) {
+  throw new Error("Legacy reconciliation requires development database mode.");
+}
+
+const expectedDatabase = installTest
+  ? "opossum_oat_install_test"
+  : migrationTest
+    ? "opossum_dev_migration_test"
+    : "opossum_dev";
 
 if (!connectionString) {
   throw new Error("DATABASE_URL is not configured.");
 }
 
-// Protect the QNAP database.
 const databaseUrl = new URL(connectionString);
 
 if (
+  !["postgresql:", "postgres:"].includes(databaseUrl.protocol) ||
   !["127.0.0.1", "localhost"].includes(databaseUrl.hostname) ||
-  databaseUrl.pathname !== "/opossum_dev" ||
-  databaseUrl.port !== "5432"
+  databaseUrl.port !== "5432" ||
+  databaseUrl.search !== "" ||
+  databaseUrl.hash !== ""
 ) {
   throw new Error(
-    "DATABASE SAFETY CHECK FAILED: Migrations must target local opossum_dev."
+    "DATABASE SAFETY CHECK FAILED: Invalid local PostgreSQL configuration."
   );
 }
 
-// Redirect only after the original development
-// database URL has passed its safety checks.
-if (migrationTest) {
-  databaseUrl.pathname = "/opossum_dev_migration_test";
+const configuredDatabase = databaseUrl.pathname.slice(1);
+
+const allowedSourceDatabases = installTest
+  ? ["opossum_dev_migration_test", "opossum_oat_install_test"]
+  : migrationTest
+    ? ["opossum_dev", "opossum_dev_migration_test"]
+    : ["opossum_dev"];
+
+if (!allowedSourceDatabases.includes(configuredDatabase)) {
+  throw new Error(
+    "DATABASE SAFETY CHECK FAILED: Unexpected configured database."
+  );
 }
+
+databaseUrl.pathname = "/" + expectedDatabase;
+
+console.log("Migration target:", expectedDatabase);
+console.log("Dry run:", dryRun);
 
 const pool = new Pool({
   connectionString: databaseUrl.toString(),
@@ -150,6 +191,82 @@ if (
       .filter((file) => /^\d+.*\.sql$/.test(file))
       .sort();
 
+
+    // MIGRATION HISTORY INTEGRITY CHECK
+
+    if (files.length === 0) {
+      throw new Error("No migration files found.");
+    }
+
+    const migrationFiles = new Map();
+
+    for (const file of files) {
+      const version = file.match(/^(\d+)/)[1];
+
+      if (migrationFiles.has(version)) {
+        throw new Error(
+          "Duplicate migration version: " + version
+        );
+      }
+
+      const contents = fs.readFileSync(
+        path.join(migrationsDirectory, file),
+        "utf8"
+      );
+
+      if (contents.trim().length === 0) {
+        throw new Error(
+          "Empty migration file: " + file
+        );
+      }
+
+      migrationFiles.set(version, file);
+    }
+
+    if (reconcileLegacy054) {
+      await reconcileLegacyMigration054(client, migrationFiles, migrationsDirectory);
+    }
+
+    const appliedHistory = await client.query(
+      "SELECT version, description FROM schema_migrations ORDER BY version"
+    );
+
+    for (const migration of appliedHistory.rows) {
+
+      if (!migrationFiles.has(migration.version)) {
+        throw new Error(
+          "Applied migration missing from repository: " +
+          migration.version
+        );
+      }
+
+      const currentFilename =
+        migrationFiles.get(migration.version);
+
+      if (currentFilename !== migration.description) {
+        throw new Error(
+          "Migration filename mismatch for version " +
+          migration.version
+        );
+      }
+    }
+
+    console.log(
+      "PASS: Migration history integrity verified."
+    );
+
+    console.log("Repository migrations:", files.length);
+
+    console.log(
+      "Previously applied migrations:",
+      appliedHistory.rowCount
+    );
+
+    console.log(
+      "Pending migrations:",
+      files.length - appliedHistory.rowCount
+    );
+
     for (const file of files) {
       const version = file.match(/^(\d+)/)[1];
 
@@ -186,6 +303,8 @@ const sql = prepareMigrationSql(rawSql, file);
         `${dryRun ? "Validated" : "Prepared"} ${file}.`
       );
     }
+
+    await client.query("SET CONSTRAINTS ALL IMMEDIATE");
 
     if (dryRun) {
       await client.query("ROLLBACK");

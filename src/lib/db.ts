@@ -72,20 +72,25 @@ if (testMode === "knowledge-api") {
 
   // Preserve normal development database restrictions.
 
-  if (process.env.NODE_ENV !== "production") {
+ if (process.env.NODE_ENV !== "production") {
+  const allowedDevelopmentDatabases = [
+    "opossum_dev",
+    "opossum_dev_migration_test",
+  ];
 
-    if (
-      databaseName !== "opossum_dev_migration_test" ||
-      !allowedHosts.includes(databaseUrl.hostname)
-    ) {
-
-      throw new Error(
-        "DATABASE SAFETY CHECK FAILED: Local development must use the local opossum_dev_migration_test database."
-      );
-
-    }
-
+  if (
+    !allowedDevelopmentDatabases.includes(databaseName) ||
+    !allowedHosts.includes(databaseUrl.hostname) ||
+    !["postgres:", "postgresql:"].includes(databaseUrl.protocol) ||
+    databaseUrl.port !== "5432" ||
+    databaseUrl.search !== "" ||
+    databaseUrl.hash !== ""
+  ) {
+    throw new Error(
+      "DATABASE SAFETY CHECK FAILED: Local development must use an approved local OPOSSUM development database."
+    );
   }
+}
 
 }
 declare global {
