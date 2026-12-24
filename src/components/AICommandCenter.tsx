@@ -42,7 +42,7 @@ function generatePreviewResponse(prompt: string): string {
     )
   ) {
     return (
-      "Here's how a connected Opossum assistant could approach this:\n\n" +
+      "Here's how a connected OPSM assistant could approach this:\n\n" +
       "1. Review current inventory quantities and reorder levels.\n" +
       "2. Compare available materials with upcoming project needs.\n" +
       "3. Highlight shortages and prepare a proposed action list.\n\n" +
@@ -57,7 +57,7 @@ function generatePreviewResponse(prompt: string): string {
     )
   ) {
     return (
-      "Here's how a connected Opossum assistant could help:\n\n" +
+      "Here's how a connected OPSM assistant could help:\n\n" +
       "1. Review active projects and outstanding tasks.\n" +
       "2. Identify approaching deadlines and potential blockers.\n" +
       "3. Organize findings into a prioritized action list.\n\n" +
@@ -72,7 +72,7 @@ function generatePreviewResponse(prompt: string): string {
     )
   ) {
     return (
-      "Here's how a connected Opossum assistant could handle this:\n\n" +
+      "Here's how a connected OPSM assistant could handle this:\n\n" +
       "1. Search your Knowledge records for relevant information.\n" +
       "2. Summarize matching notes and identify related projects.\n" +
       "3. Show the source records so you can verify the answer.\n\n" +
@@ -98,7 +98,7 @@ function generatePreviewResponse(prompt: string): string {
   }
 
   return (
-    "Welcome to the Opossum AI preview.\n\n" +
+    "Welcome to the OPSM AI preview.\n\n" +
     "In the connected version, you could ask questions, retrieve information " +
     "from authorized modules, compare records, and prepare recommendations.\n\n" +
     "The AI model isn't connected yet. This response is a demonstration, " +
@@ -121,14 +121,14 @@ export default function AICommandCenter({
 }: {
   workspaceId: string;
   businessOverview?: ReactNode;
-  renderPanels?: (panels: CommandPanels) => ReactNode;
+  renderPanels?: (panels: CommandPanels, commandInterface: ReactNode) => ReactNode;
   onShowLiveOverview?: () => void;
 }) {  const [messages, setMessages] = useState<Message[]>([
     {
       id: "welcome",
       role: "assistant",
       content:
-        "Welcome to your Opossum AI preview.\n\n" +
+        "Welcome to your OPSM AI preview.\n\n" +
         "Imagine having one place to ask questions about your business, " +
         "explore information across modules, and prepare actions for your approval.\n\n" +
         "Choose a suggested prompt or type a question below to explore the interface.",
@@ -271,7 +271,7 @@ if (urgentTasks.length > 0) {
 
 const executiveOperationalSummary =
   executiveSummaryParts.length > 0
-    ? `OPOSSUM has identified ${executiveSummaryParts.join(
+    ? `OPSM has identified ${executiveSummaryParts.join(
         ", "
       )} requiring attention.${
         upcomingDeadlineTasks.length > 0
@@ -595,7 +595,7 @@ if (!controller.signal.aborted) {
   </div>
 )}
   <p className="mt-2 text-xs leading-5 text-[#91ACC5]">
-    Current project information retrieved from your OPOSSUM database.
+    Current project information retrieved from your OPSM database.
   </p>
 
   {projectsLoading ? (
@@ -805,16 +805,15 @@ if (!controller.signal.aborted) {
     <div className="mt-4 border-t border-[#28577A] pt-3">
       <p className="text-[11px] leading-5 text-[#7896B0]">
         Generated automatically from loaded business records using
-        OPOSSUM&apos;s operational analysis rules.
+        OPSM&apos;s operational analysis rules.
       </p>
     </div>
 
   </section>
   );
 
-  return (
-    <>
-    <section id={renderPanels ? undefined : "assistant"} className="mb-12">
+  const commandInterface = (
+    <section id="assistant" className="scroll-mt-8">
       <div className="overflow-hidden rounded-3xl border border-[#28577A] bg-gradient-to-br from-[#102B46] via-[#10263E] to-[#091C30] text-[#DCE6F0] shadow-[0_8px_32px_rgba(0,0,0,0.25)]">
 
         {/* HEADER */}
@@ -876,7 +875,7 @@ if (!controller.signal.aborted) {
 >                    <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.18em]">
                       {message.role === "user"
                         ? "You"
-                        : "Opossum preview"}
+                        : "OPSM preview"}
                     </p>
 
                     <p className="whitespace-pre-wrap text-sm leading-6">
@@ -1004,7 +1003,6 @@ if (!controller.signal.aborted) {
   </div>
 </footer>      </div>
     </section>
-    {renderPanels?.({ moduleContext, liveBusinessOverview, operationalInsights, executiveSummary })}
-    </>
   );
+  return renderPanels ? renderPanels({moduleContext,liveBusinessOverview,operationalInsights,executiveSummary},commandInterface) : commandInterface;
 }

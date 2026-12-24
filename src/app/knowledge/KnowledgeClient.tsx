@@ -32,6 +32,8 @@ type KnowledgeRecord = {
   description: string;
   tags: string[];
   projectIds: string[];
+  sourceProductionProjectId?: string;
+  closeoutNotes?: string;
   createdAt: string;
   updatedAt: string;
 };
@@ -226,6 +228,11 @@ function parseKnowledgeRecords(
       tags: record.tags as string[],
 
       projectIds,
+
+      sourceProductionProjectId:
+        typeof record.sourceProductionProjectId === "string" && projectUuidPattern.test(record.sourceProductionProjectId)
+          ? record.sourceProductionProjectId.toLowerCase() : undefined,
+      closeoutNotes: typeof record.closeoutNotes === "string" ? record.closeoutNotes : undefined,
 
       editToken: record.editToken,
 
@@ -1120,7 +1127,7 @@ function editRecord(record: KnowledgeRecord) {
     const link = document.createElement("a");
 
     link.href = url;
-    link.download = `opossum-knowledge-backup-${new Date()
+    link.download = `opsm-knowledge-backup-${new Date()
       .toISOString()
       .slice(0, 10)}.json`;
 
@@ -1152,6 +1159,7 @@ const filteredRecords = records.filter((record) => {
     record.title.toLowerCase().includes(query) ||
     record.category.toLowerCase().includes(query) ||
     record.description.toLowerCase().includes(query) ||
+    (record.closeoutNotes ?? "").toLowerCase().includes(query) ||
     (record.tags ?? []).some((tag) =>
       tag.toLowerCase().includes(query)
     );
@@ -1187,6 +1195,7 @@ const sortedRecords = [...filteredRecords].sort((a, b) => {
           <button
             type="button"
             aria-haspopup="dialog"
+            id="create-knowledge"
             aria-controls="knowledge-editor"
             disabled={loading || saving || Boolean(loadError)}
             onClick={openEditor}
@@ -1226,6 +1235,10 @@ const sortedRecords = [...filteredRecords].sort((a, b) => {
       <h2 className="text-lg font-semibold text-[#E8F2FF]">
         Knowledge Library
       </h2>
+
+      {canManageKnowledge && (
+        <a href="/knowledge/production-closeouts" className="text-sm font-semibold text-[#B49AFF] underline underline-offset-2">Production closeout history</a>
+      )}
 
 <ActionButton
   type="button"
@@ -1275,6 +1288,7 @@ const sortedRecords = [...filteredRecords].sort((a, b) => {
   <option value="Design Standards">Design Standards</option>
   <option value="Equipment">Equipment</option>
   <option value="Research">Research</option>
+  <option value="Production closeout">Production closeout</option>
   <option value="Other">Other</option>
 </SelectInput>
 <SelectInput className="mt-3"
@@ -1289,7 +1303,7 @@ const sortedRecords = [...filteredRecords].sort((a, b) => {
 </SelectInput>
 
         <p className="mt-2 text-sm leading-6 text-[#A7C4DC]">
-          This workspace will organize the information Opossum needs to help
+          This workspace will organize the information OPSM needs to help
           manage your business.
         </p>
 
@@ -1391,6 +1405,7 @@ const sortedRecords = [...filteredRecords].sort((a, b) => {
                 <option>Design Standards</option>
                 <option>Equipment</option>
                 <option>Research</option>
+                <option>Production closeout</option>
                 <option>Other</option>
               </SelectInput>
             </div>
@@ -1408,7 +1423,7 @@ const sortedRecords = [...filteredRecords].sort((a, b) => {
                 rows={4}
                 value={description}
                 onChange={(event) => setDescription(event.target.value)}
-                placeholder="Enter the information you want Opossum to reference..."
+                placeholder="Enter the information you want OPSM to reference..."
               />
             </div>
             <div>
@@ -1827,6 +1842,13 @@ const sortedRecords = [...filteredRecords].sort((a, b) => {
                   <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-[#A7C4DC]">
                     {record.description}
                   </p>
+                  {record.sourceProductionProjectId && canManageKnowledge && (
+                    <div className="mt-3 space-y-2 rounded-lg border border-[#284663] p-3 text-sm">
+                      <p className="font-semibold text-[#D1E4F5]">Lessons from production closeout</p>
+                      <p className="whitespace-pre-wrap text-[#A7C4DC]">{record.closeoutNotes?.trim() || "No lessons recorded at closeout."}</p>
+                      <a href={`/maker/production-closeout?projectId=${encodeURIComponent(record.sourceProductionProjectId)}`} className="font-semibold text-[#B49AFF] underline underline-offset-2">View original production closeout</a>
+                    </div>
+                  )}
                   <div className="mt-4">
   {record.tags && record.tags.length > 0 && (
     <div className="flex flex-wrap gap-2">

@@ -3,6 +3,7 @@ import { getSessionCookie } from "@/lib/auth/sessionCookies";
 import { validateSession } from "@/lib/auth/sessionService";
 import { requireTransactionAccess, TransactionAccessError } from "@/lib/authorization/transactionAccess";
 import { withTransaction } from "@/lib/database";
+import { hasLocalRequestOrigin } from "@/lib/localRequestOrigin";
 import { idPattern, quantity, readRequirements, zero } from "@/lib/projects/materialRequirements";
 import { awardedPurchaseProjects, loadPurchasingData, purchasingEditors, purchasingReaders } from "@/lib/suppliers/purchaseOrders";
 
@@ -44,16 +45,6 @@ async function sessionForPurchase() {
   return session;
 }
 
-function hasPurchaseOrigin(request: NextRequest) {
-  const origin = request.headers.get("origin");
-  if (origin === request.nextUrl.origin) return true;
-  if (process.env.NODE_ENV !== "development") return false;
-  const { protocol, hostname, port } = request.nextUrl;
-  if (hostname !== "localhost" && hostname !== "127.0.0.1") return false;
-  const alternate = hostname === "localhost" ? "127.0.0.1" : "localhost";
-  return origin === `${protocol}//${alternate}${port ? `:${port}` : ""}`;
-}
-
 function failure(error: unknown) {
   if (error instanceof PurchaseError || error instanceof TransactionAccessError) {
     return NextResponse.json({ error: error.message }, { status: error.status });
@@ -89,7 +80,9 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const session = await sessionForPurchase();
-    if (!hasPurchaseOrigin(request)) throw new PurchaseError("Invalid request origin.", 403);
+    if (!hasLocalRequestOrigin(request, request.headers.get("origin"))) {
+      throw new PurchaseError("Invalid request origin.", 403);
+    }
     const input = object(await request.json().catch(() => null));
     const workspaceId = id(input.workspaceId);
     const requestId = id(input.requestId);

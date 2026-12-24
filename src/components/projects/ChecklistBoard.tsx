@@ -63,7 +63,7 @@ export default function ChecklistBoard({workspaceId,edit,maker=false,selected,ca
    }
    if(action==="place"){
      const refs=Array.from(new Set(card.drafts.map(d=>"PO-"+d.num.padStart(5,"0")+" · "+d.supplier)));
-     if(!refs.length||!window.confirm("Mark these orders as placed for "+card.name+"?\n\n"+refs.join("\n")+"\n\nConfirm only orders already placed with suppliers. OPOSSUM does not email vendors. Production stays on hold."))return;
+     if(!refs.length||!window.confirm("Mark these orders as placed for "+card.name+"?\n\n"+refs.join("\n")+"\n\nConfirm only orders already placed with suppliers. OPSM does not email vendors. Production stays on hold."))return;
    }
    if(t.step===11&&action==="check"&&!window.confirm("Hand off "+card.name+" to Maker and release production?"))return;
    setBusy(true);setError("");

@@ -4,6 +4,7 @@ import { getSessionCookie } from "@/lib/auth/sessionCookies";
 import { validateSession } from "@/lib/auth/sessionService";
 import { requireTransactionAccess, TransactionAccessError } from "@/lib/authorization/transactionAccess";
 import { withTransaction } from "@/lib/database";
+import { hasLocalRequestOrigin } from "@/lib/localRequestOrigin";
 import { describeHardwoodMaterial, hardwoodLocations, hardwoodStockLocation } from "../../../inventory/register/hardwood";
 
 const editors = ["owner", "admin"] as const;
@@ -14,26 +15,13 @@ class RegistrationError extends Error {
 
 const isId = (value: unknown): value is string => typeof value === "string" && uuid.test(value);
 
-function hasRegistrationOrigin(request: NextRequest): boolean {
-  const origin = request.headers.get("origin");
-  if (!origin) return false;
-  if (origin === request.nextUrl.origin) return true;
-  if (process.env.NODE_ENV !== "development") return false;
-
-  // The review server can see localhost when the browser uses 127.0.0.1.
-  const { protocol, hostname, port } = request.nextUrl;
-  if (hostname !== "localhost" && hostname !== "127.0.0.1") return false;
-  const alternateHost = hostname === "localhost" ? "127.0.0.1" : "localhost";
-  return origin === `${protocol}//${alternateHost}${port ? `:${port}` : ""}`;
-}
-
 async function handle(request: NextRequest, write: boolean) {
   try {
     const token = await getSessionCookie();
     const session = token && await validateSession(token);
     if (!session) return NextResponse.json({ error: "Please sign in." }, { status: 401 });
 
-    if (write && !hasRegistrationOrigin(request)) {
+    if (write && !hasLocalRequestOrigin(request, request.headers.get("origin"))) {
       return NextResponse.json({ error: "Invalid request origin." }, { status: 403 });
     }
     const data = write ? await request.json().catch(() => null) : Object.fromEntries(request.nextUrl.searchParams);

@@ -12,7 +12,11 @@ import { validateSession } from "@/lib/auth/sessionService";
 import {
   getWorkspaceAccess,
   hasWorkspaceRole,
-} from "@/lib/authorization/workspaceAccess";
+} from "@/lib/authorization/selectedWorkspaceAccess";
+import {
+  getConfiguredAppOrigin,
+  hasConfiguredRequestOrigin,
+} from "@/lib/localRequestOrigin";
 
 /**
  * Canonical Knowledge edit snapshot.
@@ -512,29 +516,8 @@ function validateMutationOrigin(
   request: NextRequest
 ): NextResponse | null {
 
-  let expectedOrigin: string;
-
-  try {
-
-    const configuredUrl = process.env.APP_URL;
-
-    if (!configuredUrl) {
-      throw new Error("APP_URL missing.");
-    }
-
-    const url = new URL(configuredUrl);
-
-    if (
-      url.protocol !== "http:" &&
-      url.protocol !== "https:"
-    ) {
-      throw new Error("Invalid APP_URL protocol.");
-    }
-
-    expectedOrigin = url.origin;
-
-  } catch {
-
+  const configuredOrigin = getConfiguredAppOrigin();
+  if (!configuredOrigin) {
     console.error(
       "Knowledge API: APP_URL is not configured correctly."
     );
@@ -546,7 +529,7 @@ function validateMutationOrigin(
 
   }
 
-  if (request.headers.get("origin") !== expectedOrigin) {
+  if (!hasConfiguredRequestOrigin(request.headers.get("origin"))) {
 
     return NextResponse.json(
       { error: "Request origin is not permitted." },
@@ -680,6 +663,8 @@ export async function GET(request: NextRequest) {
         k.category,
         k.description,
         k.tags,
+        k.source_production_project_id AS "sourceProductionProjectId",
+        CASE WHEN $2::boolean THEN c.snapshot#>>'{actual,notes}' END AS "closeoutNotes",
         k.created_at,
         k.updated_at,
         r.lifecycle_status,
@@ -701,6 +686,8 @@ export async function GET(request: NextRequest) {
           '[]'::json
         ) AS "projectIds"
       FROM knowledge_records k
+      LEFT JOIN public.knowledge_production_closeouts c
+        ON c.workspace_id=k.workspace_id AND c.project_id=k.source_production_project_id
       INNER JOIN opossum_records r
         ON r.workspace_id = k.workspace_id
        AND r.id = k.record_id
@@ -710,14 +697,14 @@ export async function GET(request: NextRequest) {
         AND r.lifecycle_status = 'active'
       ORDER BY k.created_at DESC
       `,
-      [workspaceId]
+      [workspaceId, ["owner","admin"].includes(access.role)]
     );
 
     return NextResponse.json({
       workspaceId,
       count: result.rowCount,
       records: result.rows,
-    });
+    }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     console.error(
       "Knowledge GET error:",

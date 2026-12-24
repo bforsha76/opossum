@@ -51,7 +51,7 @@ const stylesheet = `
 export async function openEstimatePrint(workspaceId: string, estimateId: string, revision: string) {
   const preview = window.open("", "_blank");
   if (!preview) {
-    window.alert("Allow pop-ups for OPOSSUM to open the estimate print preview.");
+    window.alert("Allow pop-ups for OPSM to open the estimate print preview.");
     return;
   }
   preview.opener = null;

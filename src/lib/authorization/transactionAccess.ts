@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { PoolClient } from "pg";
+import { selectedWorkspaceId } from "./workspaceSelection";
 
 import type {
   WorkspaceRole,
@@ -96,6 +97,11 @@ export async function requireTransactionAccess(
     input.sessionId,
     input.userId
   );
+
+  const selected = await selectedWorkspaceId(input.userId, input.sessionId, client);
+  if (selected !== input.workspaceId.toLowerCase()) {
+    throw new TransactionAccessError(403, "Workspace changed. Reload before continuing.");
+  }
 
   const result = await client.query(
     `

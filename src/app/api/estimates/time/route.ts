@@ -2,9 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import type { PoolClient } from "pg";
 import { getSessionCookie } from "@/lib/auth/sessionCookies";
 import { validateSession } from "@/lib/auth/sessionService";
-import { getWorkspaceAccess } from "@/lib/authorization/workspaceAccess";
+import { getWorkspaceAccess } from "@/lib/authorization/selectedWorkspaceAccess";
 import { requireTransactionAccess, TransactionAccessError } from "@/lib/authorization/transactionAccess";
 import { withTransaction } from "@/lib/database";
+import { hasLocalRequestOrigin } from "@/lib/localRequestOrigin";
 
 const workers = ["owner", "admin", "manager", "member"] as const;
 const readers = [...workers, "viewer"] as const;
@@ -37,7 +38,7 @@ async function handle(req: NextRequest, write: boolean) {
     const token = await getSessionCookie();
     const session = token && await validateSession(token);
     if (!session) throw new TimeError(401,"Please sign in.");
-    if (write && req.headers.get("origin") !== req.nextUrl.origin) throw new TimeError(403,"Invalid request origin.");
+    if (write && !hasLocalRequestOrigin(req, req.headers.get("origin"))) throw new TimeError(403,"Invalid request origin.");
     if (write && !req.headers.get("content-type")?.startsWith("application/json")) throw new TimeError(415,"Send JSON.");
     const data = write ? await req.json().catch(() => null) : Object.fromEntries(req.nextUrl.searchParams);
     if (!data || !uuid.test(data.workspaceId)) throw new TimeError(400,"Choose a workspace.");

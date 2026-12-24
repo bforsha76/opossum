@@ -203,9 +203,9 @@ export default function SuppliersClient({ workspaceId, canManage, seedItem, seed
     <ModulePage>
       <ModuleHeader module={getModuleDefinition("suppliers")} actions={canManage && (
         <div className="flex flex-wrap justify-end gap-2">
-          <button type="button" className="rounded-lg bg-[#E6D58A] px-3 py-2 text-sm font-semibold text-[#08182B] disabled:opacity-50"
+          <button id="create-purchase-order" type="button" className="rounded-lg bg-[#E6D58A] px-3 py-2 text-sm font-semibold text-[#08182B] disabled:opacity-50"
             aria-expanded={draftOpen} disabled={!data || busy} onClick={() => setDraftOpen(!draftOpen)}>New Purchase Order</button>
-          <button type="button" className={buttonStyle} aria-expanded={supplierOpen}
+          <button id="create-supplier" type="button" className={buttonStyle} aria-expanded={supplierOpen}
             disabled={!data || busy} onClick={() => setSupplierOpen(!supplierOpen)}>New Supplier</button>
         </div>
       )} />

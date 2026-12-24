@@ -783,7 +783,7 @@ async function saveProjectSettings(
         ) : project ? (
           <div className="mt-8 space-y-6">
             <header className="rounded-2xl border border-[#294563] bg-[#10263E] p-6 sm:p-8">
-              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#93C5FD]">OPOSSUM CORE / PROJECT WORKSPACE</p>
+              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#93C5FD]">OPSM CORE / PROJECT WORKSPACE</p>
               <p className="mt-5 text-xs font-medium text-[#93C5FD]">{project.reference_number}</p>
               <h1 className="mt-2 text-3xl font-semibold tracking-tight">{project.name}</h1>
               <p className="mt-3 text-xs font-medium text-[#93C5FD]">

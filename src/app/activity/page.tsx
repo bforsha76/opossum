@@ -105,7 +105,7 @@ return (
   href="/"
   className="text-sm font-semibold tracking-widest text-[#647251]"
 >
-  OPOSSUM CORE
+  OPSM CORE
 </Link>
 
           <h1 className="mt-3 text-3xl font-semibold tracking-tight">
@@ -299,7 +299,7 @@ return (
     </section>
 
     <footer className="mt-8 border-t border-[#deded3] py-5 text-xs text-[#85897c]">
-      OPOSSUM CORE · Activity & oversight · Version 0.1
+      OPSM CORE · Activity & oversight · Version 0.1
     </footer>
   </div>
 </main>

@@ -1,3 +1,4 @@
+import { MarketError,marketLock,findMarketSeed,associateMarketEstimate } from "@/lib/market/store";
 import { parsePlan, type ProductionPlan } from "@/lib/estimates/production";
 import { NextRequest, NextResponse } from "next/server";
 import { parseEstimateJobDetails, type EstimateJobDetails } from "@/lib/estimates/jobDetails";
@@ -8,7 +9,7 @@ import { validateSession } from "@/lib/auth/sessionService";
 import {
   getWorkspaceAccess,
   hasWorkspaceRole,
-} from "@/lib/authorization/workspaceAccess";
+} from "@/lib/authorization/selectedWorkspaceAccess";
 import {
   requireTransactionAccess,
   TransactionAccessError,
@@ -328,7 +329,7 @@ async function parseEstimateInput(input: Record<string, unknown>): Promise<Estim
 
 function sameOrigin(request: NextRequest): boolean {
   const origin = request.headers.get("origin");
-  return origin === null || hasLocalRequestOrigin(request, origin);
+  return hasLocalRequestOrigin(request, origin);
 }
 
 async function linkEstimateProject(client: import("pg").PoolClient, workspaceId: string, estimateId: string, projectId: string) {
@@ -471,6 +472,7 @@ export async function GET(request: NextRequest) {
           e.record_id AS id,
           e.reference_number,
           e.project_record_id AS "projectId",
+          (SELECT l.opportunity_id FROM public.market_estimate_links l WHERE (l.workspace_id,l.estimate_id)=(e.workspace_id,e.record_id)) AS "marketOpportunityId",
           p.name AS "projectName",
           p.reference_number AS "projectReference",
           e.title,
@@ -802,6 +804,9 @@ async function saveEstimate(request: NextRequest, updating: boolean) {
       return NextResponse.json({ error: "A valid estimate ID and revision are required." }, { status: 400 });
     }
 
+    const marketId = (raw as Record<string,unknown>).marketOpportunityId;
+    if(marketId!==undefined && (updating || !validateWorkspaceId(marketId) || input.projectId!==null))
+      return NextResponse.json({error:"A Market opportunity can only be linked to a new standalone estimate."},{status:400});
     const estimate = await withTransaction(async (client) => {
       await requireTransactionAccess(client, {
         workspaceId: input.workspaceId,
@@ -809,6 +814,12 @@ async function saveEstimate(request: NextRequest, updating: boolean) {
         sessionId: session.id,
         allowedRoles: editableRoles,
       });
+      if (typeof marketId==="string"){
+        await marketLock(client,input.workspaceId);
+        const seed=await findMarketSeed(client,input.workspaceId,marketId);
+        if(!seed)throw new MarketError(409,"Market opportunity is unavailable or already has an estimate. Return to Market.");
+        input.jobDetails={projectTitle:seed.title,customerName:seed.customerName,customerAddress:seed.customerAddress};
+      }
       if (input.projectId !== null) await assertProjectActive(client, input.workspaceId, input.projectId);
       await priceEstimateLines(client, input.workspaceId, input.lines);
       input.totals = calculateTotals(input.lines, input.overheadPercent, input.markupPercent).totals;
@@ -852,6 +863,16 @@ async function saveEstimate(request: NextRequest, updating: boolean) {
         if (!("projectId" in raw)) {
           input.projectId = previous.project_record_id;
           if (input.projectId !== null) await assertProjectActive(client, input.workspaceId, input.projectId);
+        }
+        const marketLink = await client.query(`
+          SELECT h.snapshot->'jobDetails' AS details
+          FROM public.market_estimate_links l
+          JOIN public.estimate_revisions h ON (h.workspace_id,h.estimate_record_id)=(l.workspace_id,l.estimate_id)
+          WHERE l.workspace_id=$1 AND l.estimate_id=$2 AND h.revision=$3`,
+          [input.workspaceId,input.estimateId,input.expectedRevision]);
+        if(marketLink.rowCount){
+          if(input.projectId!==previous.project_record_id)throw new MarketError(409,"Use the estimate award workflow to assign a Market opportunity to a project.");
+          input.jobDetails=parseEstimateJobDetails(marketLink.rows[0].details);
         }
         await client.query(
           `
@@ -948,6 +969,7 @@ async function saveEstimate(request: NextRequest, updating: boolean) {
       }
       await replaceLineItems(client, input, estimateId);
       await captureRevision(client, input.workspaceId, estimateId, input.production, input.jobDetails);
+      if(typeof marketId==="string")await associateMarketEstimate(client,input.workspaceId,session.user.id,marketId,estimateId);
       await client.query(
         `
           INSERT INTO public.opossum_audit_log (
@@ -977,6 +999,7 @@ async function saveEstimate(request: NextRequest, updating: boolean) {
       return NextResponse.json({ error: error.message, code: "estimate_project_unavailable" }, { status: 409 });
     }
     if (error instanceof LaborInputError) return NextResponse.json({ error: error.message }, { status: 400 });
+    if (error instanceof MarketError) return NextResponse.json({error:error.message},{status:error.status});
     console.error("Estimates save error:", error instanceof Error ? error.message : "Unknown error");
     return NextResponse.json({ error: "Unable to save this estimate." }, { status: 500 });
   }

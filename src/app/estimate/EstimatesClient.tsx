@@ -12,6 +12,8 @@ import { RecordEstimateAward } from "@/components/EstimateAward";
 import { emptyEstimateJobDetails, estimateAwardProjectReference, type EstimateJobDetails } from "@/lib/estimates/jobDetails";
 import { openEstimatePrint } from "./printEstimate";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import type { MarketSeed } from "@/lib/market/model";
 
 import {
   ActionButton,
@@ -24,6 +26,7 @@ import {
 import { getModuleDefinition } from "@/lib/config/modules";
 
 const definition = getModuleDefinition("estimate");
+import { workspaceStorageKey } from "@/lib/workspaceStorage";
 const inventoryStorageKey = "opossum-inventory-v1";
 const inputClass =
   "w-full rounded-lg border border-[#315574] bg-[#08182B] px-3 py-2.5 text-sm text-[#E8F2FF] outline-none focus:border-[#20A66A] disabled:opacity-50";
@@ -76,6 +79,7 @@ export type EstimateLine = {
   extendedCost?: string;
 };
 export type Estimate = {
+  marketOpportunityId?: string|null;
   production?: ProductionPlan;
   jobDetails?: Partial<EstimateJobDetails> | null;
   id: string;
@@ -454,14 +458,27 @@ function RevisionSnapshot({ workspaceId, estimate, revision, projects, canManage
   );
 }
 
+function benchCatalog(scopeWorkspace:string,scopeUser:string){
+    try{
+      const rows:unknown=JSON.parse(window.localStorage.getItem(workspaceStorageKey(inventoryStorageKey,scopeWorkspace,scopeUser))??"[]");
+      return Array.isArray(rows)?parseCatalog(JSON.stringify(rows.filter(x=>x&&!x.estimatedMaterial))):[];
+    }catch{return [];}
+  }
+
 export default function EstimatesClient({
+  userId,
   workspaceId,
   workspaceName,
   canManageEstimates,
+  marketSeed,
+  marketRequested=false,
 }: {
   workspaceId: string;
   workspaceName: string;
+  userId: string;
   canManageEstimates: boolean;
+  marketSeed?: MarketSeed|null;
+  marketRequested?: boolean;
 }) {
   const [historyKey, setHistoryKey] = useState<string | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -478,12 +495,6 @@ export default function EstimatesClient({
   const [localCatalog,setCatalog]=useState<CatalogItem[]>([]);
   const sharedMaterials=useMaterialCatalog(workspaceId);
   const catalog=[...parseCatalog(JSON.stringify((sharedMaterials.data?.items??[]).filter(x=>!x.archived).map(displayMaterial))),...localCatalog];
-  function benchCatalog(){
-    try{
-      const rows:unknown=JSON.parse(window.localStorage.getItem(inventoryStorageKey)??"[]");
-      return Array.isArray(rows)?parseCatalog(JSON.stringify(rows.filter(x=>x&&!x.estimatedMaterial))):[];
-    }catch{return [];}
-  }
   const [quoteRefresh,setQuoteRefresh]=useState(0);
   const [catalogItemId, setCatalogItemId] = useState("");
   const selectedCatalogMaterial = catalog.find(item => item.id === catalogItemId) ?? null;
@@ -493,6 +504,7 @@ export default function EstimatesClient({
   const projectField = useRef<HTMLSelectElement>(null);
   const [editorError, setEditorError] = useState<string | null>(null);
   const [draft, setDraft] = useState(emptyEstimate);
+  const linkedDraft = !!marketSeed&&!draft.id || !!draft.id&&estimates.some(e=>e.id===draft.id&&!!e.marketOpportunityId);
   const editorDetails = { ...emptyEstimateJobDetails, ...draft.jobDetails };
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -549,7 +561,7 @@ export default function EstimatesClient({
 
     function loadCatalog() {
       setLoadingCatalog(true);
-      const items = benchCatalog();
+      const items = benchCatalog(workspaceId,userId);
       setCatalog(items);
       setLoadingCatalog(false);
     }
@@ -561,7 +573,7 @@ export default function EstimatesClient({
       controller.abort();
       window.removeEventListener("storage", loadCatalog);
     };
-  }, [workspaceId]);
+  }, [workspaceId,userId]);
 
   const [chosenPart,setChosenPart]=useState("main");
   const [componentCollapsed,setComponentCollapsed]=useState(false);
@@ -681,7 +693,10 @@ export default function EstimatesClient({
   }
 
   function newEstimate() {
-    showEditor(emptyEstimate());
+    if(marketRequested&&!marketSeed)return;
+    const next=emptyEstimate();
+    if(marketSeed){next.title=marketSeed.title;next.jobDetails={projectTitle:marketSeed.title,customerName:marketSeed.customerName,customerAddress:marketSeed.customerAddress};}
+    void showEditor(next);
   }
 
   function openEstimate(estimate: Estimate) {
@@ -794,7 +809,7 @@ export default function EstimatesClient({
       const payload = {
         workspaceId,
         ...(sharing ? { draftId: draftIdentity.current } : {}),
-        ...(draft.id ? { estimateId: draft.id, expectedRevision: draft.revision } : {}),
+        ...(draft.id ? { estimateId: draft.id, expectedRevision: draft.revision } : marketSeed ? {marketOpportunityId:marketSeed.id} : {}),
         projectId: draft.projectId || null,
         title: draft.title.trim(),
         jobDetails: editorDetails,
@@ -817,6 +832,7 @@ export default function EstimatesClient({
       }
       stopSharing();
       editor.current?.close();
+      if(marketSeed&&!draft.id){window.location.replace("/market?opportunity="+encodeURIComponent(marketSeed.id));return;}
       setNotice(status === "reviewed" ? "Estimate saved and marked reviewed." : "Estimate draft saved.");
       try {
         await reloadEstimates();
@@ -856,12 +872,16 @@ export default function EstimatesClient({
             <ActionButton key={kind} variant="secondary" disabled={loading || saving} onClick={() => setGroupWindow({ kind, trade: "woodworking" })}>
               Create {kind === "labor" ? "Labor" : "Material"} Group
             </ActionButton>)}
-          <ActionButton variant="primary" onClick={newEstimate} disabled={!canManageEstimates || loading || saving || openingEditor}>
-            + New Estimate
+          <ActionButton id="create-estimate" variant="primary" onClick={newEstimate} disabled={!canManageEstimates || loading || saving || openingEditor || (marketRequested&&!marketSeed)}>
+            {marketSeed?"Create Market Estimate":"+ New Estimate"}
           </ActionButton>
         </div>}
       />
 
+      {marketRequested&&<div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#416D91] bg-[#10263E] p-4 text-sm">
+        <span>{marketSeed?`Market opportunity: ${marketSeed.title} · ${marketSeed.customerName}. Customer details will be captured when saving.`:"This Market opportunity is unavailable or already has an estimate."}</span>
+        <Link href="/market" className="text-[#76C7FF] underline">Back to Market</Link>
+      </div>}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#284663] bg-[#10263E] px-5 py-3">
         <div>
           <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#91ACC5]">Active Workspace</p>
@@ -922,7 +942,7 @@ export default function EstimatesClient({
                 ref={projectField}
                 className={inputClass}
                 value={draft.projectId}
-                disabled={!canManageEstimates || saving}
+                disabled={!canManageEstimates || saving || linkedDraft}
                 onChange={(event) => {
                   const project = projects.find((item) => item.id === event.target.value);
                   setDraft((current) => ({
@@ -954,11 +974,11 @@ export default function EstimatesClient({
           <label className="block space-y-2 text-sm text-[#A7C4DC]">
             <span>Project title</span>
             <input className={inputClass} value={editorDetails.projectTitle} maxLength={200}
-              disabled={!canManageEstimates || saving} placeholder="e.g. Test Project"
+              disabled={!canManageEstimates || saving || linkedDraft} placeholder="e.g. Test Project"
               onChange={event => updateDraft("jobDetails", { ...editorDetails, projectTitle: event.target.value })} />
           </label>
 
-          <fieldset className="grid gap-4 rounded-lg border border-[#284663] p-3 sm:grid-cols-2" disabled={!canManageEstimates || saving}>
+          <fieldset className="grid gap-4 rounded-lg border border-[#284663] p-3 sm:grid-cols-2" disabled={!canManageEstimates || saving || linkedDraft}>
             <legend className="px-1 text-sm font-semibold text-[#E8F2FF]">Customer information</legend>
             <label className="space-y-2 text-sm text-[#A7C4DC]">
               <span>Customer name</span>
@@ -1217,7 +1237,7 @@ export default function EstimatesClient({
               const key = workspaceId + "/" + estimate.id;
               const showingHistory = historyKey === key;
               return (
-              <article key={estimate.id} className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#284663] bg-[#0B2036] p-4">
+              <article key={estimate.id} id={"estimate-"+estimate.id} className="scroll-mt-5 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#284663] bg-[#0B2036] p-4">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="font-semibold text-white">{estimate.title}</p>

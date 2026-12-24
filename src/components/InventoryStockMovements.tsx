@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 
 // Kept unchanged until Inventory migrates to PostgreSQL.
-const STORAGE_KEY = "opossum-inventory-movements-v1";
+
 
 type MovementKind = "Received" | "Consumed" | "Adjustment";
 
@@ -43,6 +43,7 @@ type MovementDraft = {
 };
 
 type InventoryStockMovementsProps = {
+  storageKey: string;
   items: InventoryItemOption[];
   disabled?: boolean;
   onAdjustStock: (itemId: string, newQuantity: number) => void;
@@ -140,6 +141,7 @@ function movementBadge(kind: MovementKind): string {
 
 export default function InventoryStockMovements({
   items,
+  storageKey,
   disabled = false,
   onAdjustStock,
 }: InventoryStockMovementsProps) {
@@ -158,7 +160,7 @@ export default function InventoryStockMovements({
       if (cancelled) return;
 
       try {
-        const saved = window.localStorage.getItem(STORAGE_KEY);
+        const saved = window.localStorage.getItem(storageKey);
         if (saved === null) {
           setMovements([]);
           setLoaded(true);
@@ -184,14 +186,14 @@ export default function InventoryStockMovements({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [storageKey]);
 
   // Do not overwrite malformed browser data or write before initial load.
   useEffect(() => {
     if (!loaded || storageError) return;
 
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(movements));
+      window.localStorage.setItem(storageKey, JSON.stringify(movements));
     } catch (error) {
       console.error("Could not save stock movements:", error);
       Promise.resolve().then(() => {
@@ -200,7 +202,7 @@ export default function InventoryStockMovements({
         );
       });
     }
-  }, [movements, loaded, storageError]);
+  }, [movements, loaded, storageError, storageKey]);
 
   function openForm() {
     setDraft({ ...createEmptyDraft(), itemId: items[0]?.id ?? "" });

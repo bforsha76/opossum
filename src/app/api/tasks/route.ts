@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getSessionCookie } from "@/lib/auth/sessionCookies";
 import { validateSession } from "@/lib/auth/sessionService";
-import { getWorkspaceAccess, hasWorkspaceRole } from "@/lib/authorization/workspaceAccess";
+import { getWorkspaceAccess, hasWorkspaceRole } from "@/lib/authorization/selectedWorkspaceAccess";
 export async function POST(request: NextRequest) {
   try {
     // 1. Authenticate the user.

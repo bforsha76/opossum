@@ -2,9 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getSessionCookie } from "@/lib/auth/sessionCookies";
 import { validateSession } from "@/lib/auth/sessionService";
-import { getWorkspaceAccess } from "@/lib/authorization/workspaceAccess";
+import { getWorkspaceAccess } from "@/lib/authorization/selectedWorkspaceAccess";
 import { archiveRecord, restoreRecord } from "@/lib/database/records";
 import { permanentlyDeleteProject } from "@/lib/database/projectLifecycle";
+import {
+  getConfiguredAppOrigin,
+  hasConfiguredRequestOrigin,
+} from "@/lib/localRequestOrigin";
 
 // OPOSSUM CORE - Project lifecycle API.
 // Business status and workflow stage are independent of record lifecycle.
@@ -58,22 +62,13 @@ async function authorize(workspaceId: string): Promise<AuthorizationResult> {
 // Cookie-authenticated writes must originate from the configured application.
 // Non-browser clients must supply the same Origin header explicitly.
 function validateMutationOrigin(request: NextRequest): NextResponse | null {
-  const configuredUrl = process.env.APP_URL;
-  let expectedOrigin: string;
-
-  try {
-    if (!configuredUrl) throw new Error("APP_URL is missing.");
-    const url = new URL(configuredUrl);
-    if (url.protocol !== "http:" && url.protocol !== "https:") {
-      throw new Error("APP_URL has an invalid protocol.");
-    }
-    expectedOrigin = url.origin;
-  } catch {
+  const configuredOrigin = getConfiguredAppOrigin();
+  if (!configuredOrigin) {
     console.error("Project lifecycle API: APP_URL is not configured correctly.");
     return json({ error: "Project lifecycle service is not configured." }, 500);
   }
 
-  if (request.headers.get("origin") !== expectedOrigin) {
+  if (!hasConfiguredRequestOrigin(request.headers.get("origin"))) {
     return json({ error: "Request origin is not permitted." }, 403);
   }
 

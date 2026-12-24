@@ -95,7 +95,7 @@ export function loadRelationships(): OpossumRelationship[] {
     parsed = JSON.parse(saved);
   } catch {
     throw new Error(
-      "Opossum relationship storage contains invalid JSON."
+      "OPSM relationship storage contains invalid JSON."
     );
   }
 
@@ -104,7 +104,7 @@ export function loadRelationships(): OpossumRelationship[] {
     !parsed.every(isOpossumRelationship)
   ) {
     throw new Error(
-      "Opossum relationship storage contains invalid data."
+      "OPSM relationship storage contains invalid data."
     );
   }
 
@@ -124,7 +124,7 @@ export function saveRelationships(
   }
 if (!relationships.every(isOpossumRelationship)) {
   throw new Error(
-    "Cannot save invalid Opossum relationships."
+    "Cannot save invalid OPSM relationships."
   );
 }
 
@@ -182,7 +182,7 @@ export function addRelationship(
 
   if (!isOpossumRelationshipType(relationshipType)) {
     throw new Error(
-      "Unsupported relationship type. Choose a type from the Opossum catalog."
+      "Unsupported relationship type. Choose a type from the OPSM catalog."
     );
   }
 

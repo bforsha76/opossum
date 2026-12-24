@@ -6,16 +6,14 @@ import {
   recordRegistrationAttempt,
   withRegistrationRateLimitLock,
 } from "@/lib/auth/registrationRateLimit";
+import { hasConfiguredRequestOrigin } from "@/lib/localRequestOrigin";
 
 const SUCCESS_MESSAGE =
   "Registration request received. If eligible, a verification email will be sent.";
 
 export async function POST(request: NextRequest) {
   // Reject cross-origin registration requests.
-  const requestOrigin = request.headers.get("origin");
-  const expectedOrigin = new URL(request.url).origin;
-
-  if (requestOrigin !== expectedOrigin) {
+  if (!hasConfiguredRequestOrigin(request.headers.get("origin"))) {
     return NextResponse.json(
       {
         success: false,

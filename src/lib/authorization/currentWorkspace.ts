@@ -1,6 +1,6 @@
 import "server-only";
 
-import { db } from "@/lib/db";
+import { selectedWorkspaceId } from "./workspaceSelection";
 import { redirect } from "next/navigation";
 import { getSessionCookie } from "@/lib/auth/sessionCookies";
 import { validateSession } from "@/lib/auth/sessionService";
@@ -33,27 +33,7 @@ export async function resolveCurrentWorkspace():
     return { status: "unauthenticated" };
   }
 
-  const memberships = await db.query<{
-    workspace_id: string;
-  }>(
-    `
-      SELECT wm.workspace_id
-      FROM workspace_members wm
-      INNER JOIN workspaces w
-        ON w.id = wm.workspace_id
-      INNER JOIN users u
-        ON u.id = wm.user_id
-      WHERE wm.user_id = $1
-        AND wm.status = 'active'
-        AND w.status = 'active'
-        AND u.status = 'active'
-      ORDER BY wm.created_at ASC, wm.workspace_id ASC
-      LIMIT 1
-    `,
-    [session.user.id]
-  );
-
-  const workspaceId = memberships.rows[0]?.workspace_id;
+  const workspaceId = await selectedWorkspaceId(session.user.id, session.id);
 
   if (!workspaceId) {
     return { status: "no-workspace" };

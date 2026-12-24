@@ -7,7 +7,7 @@ export default function NoWorkspacePage() {
         <div className="mb-6 text-5xl">🦡</div>
 
         <p className="text-xs font-semibold uppercase tracking-[0.3em] text-[#777c6c]">
-          Opossum CORE
+          OPSM CORE
         </p>
 
         <h1 className="mt-4 text-3xl font-semibold">
@@ -31,21 +31,19 @@ export default function NoWorkspacePage() {
           </p>
 
           <p className="mt-2 text-sm leading-6 text-[#666c5d]">
-            Contact your workspace administrator to request
-            an invitation. Workspace creation and invitation
-            management are coming soon.
+            Ask a workspace owner to add your verified account, or create a new workspace for your own business.
           </p>
         </div>
 
         <Link
-          href="/login"
+          href="/workspaces"
           className="mt-8 inline-flex rounded-xl bg-[#536448] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#435238]"
         >
-          Return to Login
+          Manage Workspaces
         </Link>
 
         <p className="mt-8 text-xs text-[#85897c]">
-          OPOSSUM CORE · Modular by design · Built to grow
+          OPSM CORE · Modular by design · Built to grow
         </p>
       </div>
     </main>

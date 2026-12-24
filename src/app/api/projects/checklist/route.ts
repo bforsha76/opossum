@@ -5,6 +5,7 @@ import { getSessionCookie } from "@/lib/auth/sessionCookies";
 import { validateSession } from "@/lib/auth/sessionService";
 import { requireTransactionAccess, TransactionAccessError } from "@/lib/authorization/transactionAccess";
 import { withTransaction } from "@/lib/database";
+import { hasLocalRequestOrigin } from "@/lib/localRequestOrigin";
 import { display, idPattern, quantity, readRequirements, matchCatalogItems, zero } from "@/lib/projects/materialRequirements";
 import { purchasingEditors, purchasingReaders } from "@/lib/suppliers/purchaseOrders";
 
@@ -26,16 +27,6 @@ async function sessionForPurchase() {
   const session = token ? await validateSession(token) : null;
   if (!session) throw new PurchaseError("Please sign in.", 401);
   return session;
-}
-
-function hasPurchaseOrigin(request: NextRequest) {
-  const origin = request.headers.get("origin");
-  if (origin === request.nextUrl.origin) return true;
-  if (process.env.NODE_ENV !== "development") return false;
-  const { protocol, hostname, port } = request.nextUrl;
-  if (hostname !== "localhost" && hostname !== "127.0.0.1") return false;
-  const alternate = hostname === "localhost" ? "127.0.0.1" : "localhost";
-  return origin === `${protocol}//${alternate}${port ? `:${port}` : ""}`;
 }
 
 function failure(error: unknown) {
@@ -169,7 +160,7 @@ async function prepare(c:PoolClient,w:string,p:string,user:string,generate:boole
 
 async function handle(request:NextRequest,write:boolean){
  try{
-  if(write&&!hasPurchaseOrigin(request)) throw new PurchaseError("Invalid origin.",403);
+  if(write&&!hasLocalRequestOrigin(request,request.headers.get("origin"))) throw new PurchaseError("Invalid origin.",403);
   const session=await sessionForPurchase();
   const input:Input=write?object(await request.json().catch(()=>null)):{workspaceId:request.nextUrl.searchParams.get("workspaceId")};
   const w=id(input.workspaceId),user=session.user.id;

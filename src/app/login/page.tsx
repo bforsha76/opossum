@@ -43,7 +43,7 @@ export default function LoginPage() {
       router.replace("/");
       router.refresh();
     } catch {
-      setError("Unable to connect to Opossum CORE. Please try again.");
+      setError("Unable to connect to OPSM CORE. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -54,11 +54,11 @@ export default function LoginPage() {
       <div className="w-full max-w-md">
         <div className="mb-8 text-center">
           <Link href="/" className="text-sm text-emerald-400 hover:underline">
-            ← Back to Opossum CORE
+            ← Back to OPSM CORE
           </Link>
 
           <h1 className="mt-6 text-4xl font-bold tracking-tight">
-            Opossum <span className="text-emerald-400">CORE</span>
+            OPSM <span className="text-emerald-400">CORE</span>
           </h1>
 
           <p className="mt-3 text-slate-400">
@@ -137,7 +137,7 @@ export default function LoginPage() {
         <p className="mt-4 text-center"><a className="text-[#a5d4ff] underline" href="/forgot-password">Forgot password?</a></p></form>
 
         <p className="mt-6 text-center text-xs text-slate-500">
-          Powered by Opossum CORE · Fibonatree
+          Powered by OPSM CORE · Fibonatree
         </p>
       </div>
     </main>

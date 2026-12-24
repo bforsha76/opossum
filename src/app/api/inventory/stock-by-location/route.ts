@@ -18,6 +18,8 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "An active workspace is required." }, { status });
     }
     const { workspaceId } = workspace.access;
+    const expected = request.nextUrl.searchParams.get("workspaceId");
+    if (expected && expected !== workspaceId) return NextResponse.json({error:"Workspace changed. Reload before continuing."},{status:409});
     const locationId = request.nextUrl.searchParams.get("locationId");
     if (locationId !== null && !uuid.test(locationId)) {
       return NextResponse.json({ error: "Choose a valid stock location." }, { status: 400 });

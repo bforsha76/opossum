@@ -14,7 +14,7 @@ type Stock = {
   quantity: string;
 };
 
-export default function LiveStockByLocation() {
+export default function LiveStockByLocation({workspaceId}:{workspaceId:string}) {
   const [locationId, setLocationId] = useState("");
   const [locations, setLocations] = useState<Location[]>([]);
   const [stock, setStock] = useState<Stock[] | null>(null);
@@ -26,7 +26,7 @@ export default function LiveStockByLocation() {
     const controller = new AbortController();
     async function load() {
       try {
-        const query = locationId ? "?" + new URLSearchParams({ locationId }) : "";
+        const query = "?" + new URLSearchParams({workspaceId, ...(locationId?{locationId}:{})});
         const response = await fetch("/api/inventory/stock-by-location" + query, {
           signal: controller.signal, cache: "no-store",
         });
@@ -43,7 +43,7 @@ export default function LiveStockByLocation() {
     }
     void load();
     return () => controller.abort();
-  }, [locationId, refreshCount]);
+  }, [locationId, refreshCount, workspaceId]);
 
   function resetResults() {
     setStock(null);

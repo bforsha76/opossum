@@ -2,6 +2,8 @@
 import {CatalogControls,useMaterialCatalog,displayMaterial} from "@/components/SharedMaterials";
 
 import { useContext, useEffect, useMemo, useState } from "react";
+import { workspaceStorageKey } from "@/lib/workspaceStorage";
+import { readWorkspaceInfo, type WorkspaceInfo } from "@/components/WorkspaceControls";
 import MaterialPricePicker from "../estimate/MaterialPricePicker";
 import { MaterialEntryContext } from "../estimate/materialEntryContext";
 import type { FormEvent } from "react";
@@ -540,8 +542,29 @@ const secondaryButtonClass =
 
 export default function InventoryPage() {
   const estimateEntry = useContext(MaterialEntryContext);
+  const expectedWorkspace = estimateEntry?.workspaceId;
+  const [info, setInfo] = useState<WorkspaceInfo|null>();
+  const [problem, setProblem] = useState("");
+  useEffect(()=>{
+    const controller=new AbortController();
+    void readWorkspaceInfo(controller.signal).then(value=>{if(!controller.signal.aborted)setInfo(value);})
+      .catch(e=>{if(!controller.signal.aborted)setProblem(e.message);});
+    return ()=>controller.abort();
+  },[expectedWorkspace]);
+  if(problem)return <p role="alert">{problem}</p>;
+  if(info===undefined)return <p role="status">Resolving inventory workspace…</p>;
+  if(!info?.current || expectedWorkspace && expectedWorkspace!==info.current.id)
+    return <p role="alert">Workspace unavailable or changed. Sign in or reload before continuing.</p>;
+  return <InventoryWorkspace key={info.current.id+":"+info.userId} workspaceId={info.current.id} userId={info.userId}/>;
+}
+
+function InventoryWorkspace({workspaceId,userId}:{workspaceId:string;userId:string}) {
+  const estimateEntry = useContext(MaterialEntryContext);
+  const itemsKey=workspaceStorageKey(STORAGE_KEY,workspaceId,userId);
+  const profilesKey=workspaceStorageKey(PROFILE_STORAGE_KEY,workspaceId,userId);
+  const movementsKey=workspaceStorageKey(MOVEMENTS_STORAGE_KEY,workspaceId,userId);
   const [localItems, setItems] = useState<InventoryItem[]>([]);
-  const sharedCatalog=useMaterialCatalog(estimateEntry?.workspaceId);
+  const sharedCatalog=useMaterialCatalog(workspaceId);
   const [editVersion,setEditVersion]=useState<number>();
   const items=useMemo<InventoryItem[]>(()=>[
     ...localItems.filter(x=>!x.estimatedMaterial),
@@ -575,7 +598,7 @@ export default function InventoryPage() {
       }
 
       try {
-        const saved = window.localStorage.getItem(STORAGE_KEY);
+        const saved = window.localStorage.getItem(itemsKey);
 
         if (saved === null) {
           setItems([]);
@@ -608,7 +631,7 @@ export default function InventoryPage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [itemsKey]);
 
   // Save changes only after a successful initial load.
   useEffect(() => {
@@ -618,7 +641,7 @@ export default function InventoryPage() {
 
     try {
       window.localStorage.setItem(
-        STORAGE_KEY,
+        itemsKey,
         JSON.stringify(localItems)
       );
  } catch (error) {
@@ -630,7 +653,7 @@ export default function InventoryPage() {
     );
   });
 }
-  }, [localItems, loaded, storageError, estimateEntry]);
+  }, [localItems, loaded, storageError, estimateEntry, itemsKey]);
 
   const [customProfiles, setCustomProfiles] = useState<MaterialProfile[]>([]);
   const [profilesLoaded, setProfilesLoaded] = useState(false);
@@ -647,7 +670,7 @@ export default function InventoryPage() {
     Promise.resolve().then(() => {
       if (cancelled) return;
       try {
-        const saved = window.localStorage.getItem(PROFILE_STORAGE_KEY);
+        const saved = window.localStorage.getItem(profilesKey);
         if (saved !== null) {
           const parsed: unknown = JSON.parse(saved);
           if (!Array.isArray(parsed) || !parsed.every(isCustomMaterialProfile)) {
@@ -663,17 +686,17 @@ export default function InventoryPage() {
       }
     });
     return () => { cancelled = true; };
-  }, []);
+  }, [profilesKey]);
 
   useEffect(() => {
     if (estimateEntry || !profilesLoaded || profileStorageError) return;
     try {
-      window.localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(customProfiles));
+      window.localStorage.setItem(profilesKey, JSON.stringify(customProfiles));
     } catch (error) {
       console.error("Could not save material profiles:", error);
       Promise.resolve().then(() => setProfileStorageError("Custom profiles could not be saved. Check browser storage availability."));
     }
-  }, [customProfiles, profilesLoaded, profileStorageError, estimateEntry]);
+  }, [customProfiles, profilesLoaded, profileStorageError, estimateEntry, profilesKey]);
 
   const profiles = useMemo(() => [...MATERIAL_PROFILES, ...customProfiles], [customProfiles]);
   const selectedProfile = profiles.find((profile) => profile.id === draft.materialProfileId);
@@ -1146,7 +1169,7 @@ function deleteItem(item: InventoryItem) {
   // Protect historical stock movements from being orphaned.
   try {
     const savedMovementData = window.localStorage.getItem(
-      MOVEMENTS_STORAGE_KEY
+      movementsKey
     );
 
     if (savedMovementData !== null) {
@@ -1898,7 +1921,8 @@ function deleteItem(item: InventoryItem) {
     <ModulePage>
       <div className="mx-auto max-w-[1600px] space-y-8">
         {inventoryHeader}
-        <LiveStockByLocation />
+        <LiveStockByLocation workspaceId={workspaceId} />
+        <p className="text-sm text-[#A9C3D9]">Live stock above is shared. Browser bench inventory and custom profile drafts below are private to this user and workspace; legacy browser records are preserved but not automatically imported.</p>
         {itemEditor}
         <section className="space-y-3 rounded-2xl border border-[#294B6C] bg-[#0C2036] p-5">
           <h2 className="text-xl font-semibold">Estimate Materials</h2>
@@ -2141,6 +2165,7 @@ function deleteItem(item: InventoryItem) {
         </section>
         {/* Stock movements remain in the existing component, including purchase details and transaction history. */}
         <InventoryStockMovements
+  storageKey={movementsKey}
   items={benchStock.map((item) => ({
     id: item.id,
     name: item.name,

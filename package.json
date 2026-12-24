@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "node .next/standalone/server.js",
     "lint": "eslint",
-    "test": "tsx --test tests/relationships.test.ts",
+    "test": "tsx --test tests/relationships.test.ts tests/localRequestOrigin.test.ts",
     "postbuild": "node scripts/package-standalone.mjs",
     "start:local": "node --env-file=.env.local .next/standalone/server.js"
   },

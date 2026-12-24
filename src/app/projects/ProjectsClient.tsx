@@ -265,7 +265,7 @@ function PermanentDeleteDialog({
         Permanently Delete Project
       </h2>
       <p id="permanent-delete-warning" className="mt-3 text-sm leading-6 text-[#DCEBFA]">
-        This project will be permanently removed from OPOSSUM and cannot be restored through the application.
+        This project will be permanently removed from OPSM and cannot be restored through the application.
         Historical audit information, including the stored project value and membership details, will remain.
         Protected dependencies prevent deletion; they are not automatically removed.
       </p>
@@ -538,7 +538,7 @@ function ArchivedProjectsView({
         <header className="flex flex-wrap items-start justify-between gap-5 border-b border-[#244A6A] pb-7">
           <div>
             <button type="button" onClick={onBack} disabled={busy || deleteTarget !== null} className="text-sm font-medium text-[#9FC9EC] hover:text-white disabled:opacity-50">Back to Projects</button>
-            <p className="mt-6 text-xs font-semibold uppercase tracking-[0.23em] text-[#60A5FA]">OPOSSUM CORE / MODULE 01</p>
+            <p className="mt-6 text-xs font-semibold uppercase tracking-[0.23em] text-[#60A5FA]">OPSM CORE / MODULE 01</p>
             <h1 className="mt-2 text-4xl font-semibold tracking-tight">Archived Projects</h1>
             <p className="mt-3 max-w-3xl text-sm leading-6 text-[#A5BFD6]">Archived projects are retained but excluded from active workflows and portfolio financial totals. Restoring a project reinstates its original information and workflow stage.</p>
           </div>
@@ -1619,7 +1619,7 @@ const projectAttentionList = databaseProjects
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-widest text-[#60A5FA]">
-                  OPOSSUM CORE
+                  OPSM CORE
                 </p>
 
                 <h2

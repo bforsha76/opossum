@@ -4,12 +4,24 @@ import {
   getSessionCookie,
   clearSessionCookie,
 } from "@/lib/auth/sessionCookies";
+import {
+  getConfiguredAppOrigin,
+  hasConfiguredRequestOrigin,
+} from "@/lib/localRequestOrigin";
 
 
 export async function POST(request: Request) {
   const origin = request.headers.get("origin");
 
-  if (!origin || origin !== new URL(request.url).origin) {
+  const configuredOrigin = getConfiguredAppOrigin();
+  if (!configuredOrigin) {
+    return NextResponse.json(
+      { error: "Application URL is not configured correctly." },
+      { status: 500 }
+    );
+  }
+
+  if (!hasConfiguredRequestOrigin(origin)) {
     return NextResponse.json(
       { error: "Forbidden request origin." },
       { status: 403 }

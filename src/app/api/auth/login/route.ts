@@ -9,6 +9,10 @@ import {
   clearSuccessfulLogin,
   withLoginRateLimitLock,
 } from "@/lib/auth/loginRateLimit";
+import {
+  getConfiguredAppOrigin,
+  hasConfiguredRequestOrigin,
+} from "@/lib/localRequestOrigin";
 
 function authResponse(
   body: Record<string, unknown>,
@@ -24,16 +28,14 @@ function authResponse(
 export async function POST(request: NextRequest) {
   const origin = request.headers.get("origin");
 
-  const configuredAppUrl = process.env.APP_URL;
-  if (!configuredAppUrl) {
+  const configuredOrigin = getConfiguredAppOrigin();
+  if (!configuredOrigin) {
     return authResponse(
       { error: "Application URL is not configured." },
       500
     );
   }
-  const expectedOrigin = new URL(configuredAppUrl).origin;
-
-  if (!origin || origin !== expectedOrigin) {
+  if (!hasConfiguredRequestOrigin(origin)) {
        return authResponse(
       { error: "Forbidden request origin." },
       403

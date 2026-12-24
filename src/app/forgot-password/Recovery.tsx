@@ -32,12 +32,12 @@ export default function Recovery({reset}:{reset:boolean}){
       const result=await response.json();
       setMessage(result.message);
       if(response.ok){token.current="";form.reset();setDone(true);}
-    }catch{setMessage("Could not reach OPOSSUM. Please try again.");}
+    }catch{setMessage("Could not reach OPSM. Please try again.");}
     finally{setBusy(false);}
   }
   return <main className="grid min-h-screen place-items-center bg-[#081524] p-5 text-[#edf6ff]">
     <section className="w-full max-w-md space-y-5 rounded-2xl border border-[#325675] bg-[#11273d] p-7">
-      <p className="font-bold tracking-widest text-[#85e5cc]">OPOSSUM</p>
+      <p className="font-bold tracking-widest text-[#85e5cc]">OPSM</p>
       <h1 className="text-2xl font-bold">{reset?"Choose a new password":"Forgot your password?"}</h1>
       {!done&&<form onSubmit={submit} className="space-y-5">
         {reset?<>{["password","confirmation"].map((name,i)=><label key={name} className="block">

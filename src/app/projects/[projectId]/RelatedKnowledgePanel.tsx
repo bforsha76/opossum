@@ -232,7 +232,7 @@ export default function RelatedKnowledgePanel({
 
         <div>
           <p className="text-xs font-semibold uppercase tracking-widest text-[#B49AFF]">
-            OPOSSUM CORE / CONNECTED RECORDS
+            OPSM CORE / CONNECTED RECORDS
           </p>
 
           <h2

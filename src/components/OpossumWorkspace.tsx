@@ -22,7 +22,7 @@ export default function OpossumWorkspace({
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <p className="mb-3 text-xs font-semibold uppercase tracking-[0.22em] text-[#858779]">
-                OPOSSUM CORE / {code}
+                OPSM CORE / {code}
               </p>
 
               <h1 className="text-3xl font-semibold tracking-tight text-[#292c27]">

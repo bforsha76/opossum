@@ -1,14 +1,13 @@
 "use client";
 import {useCallback,useSyncExternalStore,useEffect,useRef,useState} from "react";
 import {useRouter,usePathname} from "next/navigation";
-import {OPOSSUM_MODULES} from "@/lib/config/modules";
+import {OPOSSUM_MODULES,moduleShortcut,topLevelModuleForPath} from "@/lib/config/modules";
 
 const entries=[{href:"/",label:"Core Dashboard",n:0},
- ...OPOSSUM_MODULES.filter(m=>String(m.href)!=="/").slice(0,9)
- .map((m,i)=>({href:String(m.href),label:m.name,n:i+1}))];
-const shortcuts:string[]=entries.map(m=>m.href);
+ ...OPOSSUM_MODULES.map(m=>({href:m.href,label:m.name,n:moduleShortcut(m)}))
+ .sort((a,b)=>a.n-b.n)];
 export function moduleKeys(href:string,name:string){
- const n=shortcuts.indexOf(href);
+ const n=entries.find(m=>m.href===href)?.n??-1;
  return n<0?{title:name}:{title:name+" · G then "+n+" or Alt / Option + "+n,"aria-keyshortcuts":"Alt+"+n,"data-opossum-key":n};
 }
 
@@ -19,22 +18,16 @@ function keyAction(e:KeyboardEvent){
  return /^Digit[0-9]$/.test(e.code)?e.code.slice(-1):/^[0-9]$/.test(e.key)&&!e.code.startsWith("Numpad")?e.key:"";
 }
 
-export default function ModuleShortcuts({collapsed}:{collapsed:boolean;path:string|null}){
- return <button data-key-help type="button" title="Keyboard shortcuts v4" aria-label="Keyboard shortcuts" aria-haspopup="dialog"
- className="mt-4 flex items-center justify-center gap-2 rounded-lg border border-[#315477] py-2 text-sm text-[#CAE6FF] hover:bg-[#193955]"
+export default function ModuleShortcuts(){
+ return <button type="button" aria-label="Keyboard shortcuts" aria-haspopup="dialog"
+ className="inline-flex items-center justify-center gap-2 rounded-lg border border-[#416D91] px-3 py-2 text-sm text-[#E8F2FF] hover:bg-[#173B5B]"
  onClick={()=>window.dispatchEvent(new Event("opossum-key-help"))}>
- <kbd className="rounded border border-[#547494] px-1.5">?</kbd><span className={collapsed?"md:sr-only":""}>Shortcuts · v4</span></button>;
+ <kbd className="rounded border border-[#547494] px-1.5">?</kbd> View keyboard shortcuts</button>;
 }
 const subscribePlatform=()=>()=>{};
-function observeHelp(update:()=>void){
- const observer=new MutationObserver(update);
- observer.observe(document.body,{childList:true,subtree:true});
- return ()=>observer.disconnect();
-}
 export function GlobalModuleKeys(){
  const router=useRouter(),path=usePathname();
- const enabled=!!path&&(shortcuts.some(h=>h===path||path.startsWith(h+"/"))||path==="/activity");
- const fallback=useSyncExternalStore(observeHelp,()=>!document.querySelector("[data-key-help]"),()=>false);
+ const enabled=!!path&&(path==="/"||!!topLevelModuleForPath(path)||["/activity","/preferences","/workspaces"].includes(path));
  const [status,report]=useState("Press G, release it, then press 1 for the first sidebar module.");
  const dialog=useRef<HTMLDialogElement>(null);
  const dirty=useRef(false);
@@ -112,7 +105,6 @@ export function GlobalModuleKeys(){
  },[path,enabled,navigate]);
  if(!enabled)return null;
  return <>
-   {fallback&&<button type="button" className="fixed bottom-3 right-3 z-40 rounded-lg bg-[#183850] p-2 text-xs text-white" onClick={()=>dialog.current?.showModal()}>Shortcuts · v4</button>}
    <dialog ref={dialog} aria-label="Keyboard shortcuts" className="fixed inset-0 m-auto max-h-[90dvh] w-[min(94vw,470px)] overflow-auto rounded-2xl border border-[#34597C] bg-[#0D2036] p-5 text-[#EFF7FF] shadow-2xl backdrop:bg-black/70">
     <header className="mb-4 flex items-center justify-between gap-2">
      <h2 className="text-xl font-semibold">Keyboard shortcuts</h2>

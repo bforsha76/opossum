@@ -20,7 +20,7 @@ async function getWorkspaceLogoUrl(workspaceId: string) {
 }
 
 async function ProtectedDashboard() {
-  const { userId, workspaceId } = await requireCurrentWorkspace();
+  const { userId, workspaceId, role } = await requireCurrentWorkspace();
   const [business, logoUrl] = await Promise.all([
     db.query<{ name: string }>("SELECT name FROM workspaces WHERE id = $1", [workspaceId]),
     getWorkspaceLogoUrl(workspaceId),
@@ -30,6 +30,7 @@ async function ProtectedDashboard() {
     <CoreDashboard
       key={`${workspaceId}:${userId}`}
       userId={userId}
+      role={role}
       workspaceId={workspaceId}
       workspaceName={business.rows[0]?.name ?? "Workspace"}
       logoUrl={logoUrl}
@@ -42,7 +43,7 @@ export default function Home() {
     <Suspense
       fallback={
         <main className="flex min-h-screen items-center justify-center bg-[#071525] text-[#BFD3E6]">
-          <p className="text-sm font-medium">Loading OPOSSUM CORE...</p>
+          <p className="text-sm font-medium">Loading OPSM CORE...</p>
         </main>
       }
     >

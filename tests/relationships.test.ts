@@ -1,4 +1,4 @@
-﻿import {
+import {
   addRelationship,
   deleteRelationship,
   loadRelationships,
@@ -391,7 +391,7 @@ test("Storage rejects unsupported relationship types without overwriting saved d
           ...loadRelationships(),
           invalidRelationship,
         ]),
-      /Cannot save invalid Opossum relationships/
+      /Cannot save invalid OPSM relationships/
     );
 
     const saved = loadRelationships();

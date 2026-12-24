@@ -20,11 +20,11 @@ export async function sendVerificationEmail({
   verificationUrl.searchParams.set("token", verificationToken);
 
   const { data, error } = await getResendClient().emails.send({
-    from: `Opossum CORE <${EMAIL_FROM}>`,
+    from: `OPSM CORE <${EMAIL_FROM}>`,
     to: email,
-    subject: "Verify your Opossum CORE account",
+    subject: "Verify your OPSM CORE account",
     text: [
-      "Welcome to Opossum CORE!",
+      "Welcome to OPSM CORE!",
       "",
       "Please verify your email address by visiting:",
       verificationUrl.toString(),

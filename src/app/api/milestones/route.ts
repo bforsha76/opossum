@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { withTransaction } from "@/lib/database";
 import { getSessionCookie } from "@/lib/auth/sessionCookies";
 import { validateSession } from "@/lib/auth/sessionService";
-import { getWorkspaceAccess, hasWorkspaceRole } from "@/lib/authorization/workspaceAccess";
+import { getWorkspaceAccess, hasWorkspaceRole } from "@/lib/authorization/selectedWorkspaceAccess";
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const statuses = ["not_started", "in_progress", "on_hold", "completed"] as const;

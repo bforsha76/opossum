@@ -107,3 +107,6 @@ src/components/CoreDashboard.backup.tsx.txt
 .env.local
 .env.*.local
 .env.production
+
+# Workspace-specific branding assets
+/public/workspace-logos/

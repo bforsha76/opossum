@@ -1,10 +1,10 @@
 import { withTransaction } from "@/lib/database";
-import { hasWorkspaceRole } from "@/lib/authorization/workspaceAccess";
+import { hasWorkspaceRole } from "@/lib/authorization/selectedWorkspaceAccess";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getSessionCookie } from "@/lib/auth/sessionCookies";
 import { validateSession } from "@/lib/auth/sessionService";
-import { getWorkspaceAccess } from "@/lib/authorization/workspaceAccess";
+import { getWorkspaceAccess } from "@/lib/authorization/selectedWorkspaceAccess";
 
 export async function GET(request: NextRequest) {
   try {

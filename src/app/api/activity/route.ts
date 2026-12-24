@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
+import { resolveCurrentWorkspace } from "@/lib/authorization/currentWorkspace";
 
-import { db } from "@/lib/db";
+
 import { getAuditHistory } from "@/lib/database/audit";
-import { getSessionCookie } from "@/lib/auth/sessionCookies";
-import { validateSession } from "@/lib/auth/sessionService";
-import { getWorkspaceAccess } from "@/lib/authorization/workspaceAccess";
+
+
+
 
 export async function GET(request: Request) {
   // Keep this endpoint development-only for now.
@@ -16,66 +17,15 @@ export async function GET(request: Request) {
   }
 
   try {
-    // 1. Authenticate the requester.
-    const sessionToken = await getSessionCookie();
-
-    if (!sessionToken) {
-      return NextResponse.json(
-        { error: "Authentication required." },
-        { status: 401 }
-      );
+    const current = await resolveCurrentWorkspace();
+    if (current.status !== "authorized") {
+      return NextResponse.json({ error: "An active workspace is required." },
+        { status: current.status === "unauthenticated" ? 401 : 403 });
     }
-
-    const session = await validateSession(sessionToken);
-
-    if (!session) {
-      return NextResponse.json(
-        { error: "Invalid or expired session." },
-        { status: 401 }
-      );
-    }
-
-    // 2. Find the user's first active workspace.
-    const memberships = await db.query<{
-      workspace_id: string;
-    }>(
-      `
-      SELECT wm.workspace_id
-      FROM workspace_members wm
-      INNER JOIN workspaces w
-        ON w.id = wm.workspace_id
-      INNER JOIN users u
-        ON u.id = wm.user_id
-      WHERE wm.user_id = $1
-        AND wm.status = 'active'
-        AND w.status = 'active'
-        AND u.status = 'active'
-      ORDER BY wm.created_at ASC
-      LIMIT 1
-      `,
-      [session.user.id]
-    );
-
-    const workspaceId = memberships.rows[0]?.workspace_id;
-
-    if (!workspaceId) {
-      return NextResponse.json(
-        { error: "Workspace access denied." },
-        { status: 403 }
-      );
-    }
-
-    // 3. Verify authorization.
-    const access = await getWorkspaceAccess(
-      session.user.id,
-      workspaceId
-    );
-
-    if (!access) {
-      return NextResponse.json(
-        { error: "Workspace access denied." },
-        { status: 403 }
-      );
+    const access = current.access;
+    const expected = new URL(request.url).searchParams.get("workspaceId");
+    if (expected && expected !== access.workspaceId) {
+      return NextResponse.json({error:"Workspace changed. Reload before continuing."},{status:409});
     }
 
     // 4. Validate request parameters.
@@ -100,7 +50,7 @@ export async function GET(request: Request) {
       success: true,
       count: history.length,
       entries: history,
-    });
+    }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error(
       "Opossum activity API error:",

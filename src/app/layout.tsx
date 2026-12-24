@@ -15,9 +15,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Opossum CORE",
+  title: "OPSM CORE",
   description:
-    "Opossum CORE — the central workspace for an integrated, AI-enabled business management ecosystem.",
+    "OPSM CORE — the central workspace for an integrated, AI-enabled business management ecosystem.",
 };
 
 export default function RootLayout({

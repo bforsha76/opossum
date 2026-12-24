@@ -3,14 +3,14 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { OPOSSUM_MODULES } from "@/lib/config/modules";
+import { topLevelModuleForPath, supplyChainSectionForPath } from "@/lib/config/modules";
 
 type Stop = { root: string; name: string; href: string };
 function stopFor(path: string, href: string): Stop | null {
   if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\")) return null;
-  const m = OPOSSUM_MODULES.find(x => x.href === path || (x.href !== "/" && path.startsWith(x.href + "/")));
+  const m = supplyChainSectionForPath(path) ?? topLevelModuleForPath(path);
   if (path === "/") return {root:"/",name:"Core",href};
-  if (path === "/suppliers" || path.startsWith("/suppliers/")) return {root:"/suppliers",name:"Vendors",href};
+  if (path === "/suppliers" || path.startsWith("/suppliers/")) return {root:"/suppliers",name:"Suppliers",href};
   if (path === "/projects" || path.startsWith("/projects/")) return {root:"/projects",name:"Projects",href};
   return m ? {root:m.href,name:m.name,href} : null;
 }

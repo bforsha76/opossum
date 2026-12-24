@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import ModuleShortcuts,{moduleKeys} from "./ModuleShortcuts";
+import { moduleKeys } from "./ModuleShortcuts";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 
 import OpossumBrand from "@/components/OpossumBrand";
+import { WorkspaceSwitcher } from "@/components/WorkspaceControls";
 import ModuleIcon from "@/components/ui/ModuleIcon";
-import { OPOSSUM_MODULES } from "@/lib/config/modules";
+import { OPOSSUM_MODULES, SUPPLY_CHAIN_SECTIONS, isModulePath, topLevelModuleForPath } from "@/lib/config/modules";
 
 function SectionTitle({
   title,
@@ -48,32 +49,52 @@ export default function OpossumSidebar() {
         ☰
       </button>
 
-      <Link href="/" {...moduleKeys("/","Core Dashboard")} aria-label="OPOSSUM Core home" className="mb-6 block">
+      <Link href="/" {...moduleKeys("/","Core Dashboard")} aria-label="OPSM CORE home" className="mb-6 block">
         <div className={collapsed ? "md:hidden" : ""}><OpossumBrand subtitle="" /></div>
-        {collapsed && <span aria-hidden="true" className="hidden text-center font-semibold text-[#76C7FF] md:block">OP</span>}
+        {collapsed && <span aria-hidden="true" className="hidden text-center text-[10px] font-semibold text-[#76C7FF] md:block">OPSM</span>}
       </Link>
 
+      <WorkspaceSwitcher collapsed={collapsed} />
       <nav aria-label="Business modules" className="space-y-1">
         <h2 className={`px-2 pb-1 text-[10px] font-semibold uppercase tracking-[0.2em] text-[#9FB5CB] ${collapsed ? "md:sr-only" : ""}`}>Business Modules</h2>
         {OPOSSUM_MODULES.map(module => {
-          const active = pathname === module.href || pathname?.startsWith(`${module.href}/`);
+          const active = topLevelModuleForPath(pathname ?? "")?.key === module.key;
           return (
+            <div key={module.href}>
             <Link
-              key={module.href}
               href={module.href}
               {...moduleKeys(module.href,module.name)}
               aria-label={module.name}
-              aria-current={active ? "page" : undefined}
+              aria-current={active ? (pathname === module.href ? "page" : "location") : undefined}
               className={`flex min-w-0 items-center gap-3 rounded-xl py-2.5 text-sm transition hover:bg-[#294A70] ${collapsed ? "px-3 md:justify-center md:px-0" : "px-3"} ${active ? "bg-[#173B5C]" : ""}`}
               style={{ borderLeft: `3px solid ${active ? module.color : "transparent"}` }}
             >
               <span className="shrink-0" style={{ color: module.color }}><ModuleIcon moduleKey={module.key} size={23} /></span>
               <span className={`truncate ${collapsed ? "md:sr-only" : ""}`}>{module.name}</span>
             </Link>
+            {module.key === "supply-chain" && active && (
+              <div className={`ml-5 mt-1 space-y-1 border-l border-[#315477] pl-2 ${collapsed ? "md:hidden" : ""}`}>
+                {SUPPLY_CHAIN_SECTIONS.map(section => (
+                  <Link key={section.key} href={section.href}
+                    aria-current={isModulePath(pathname ?? "", section.href) ? "location" : undefined}
+                    className={`block rounded-lg px-3 py-2 text-sm hover:bg-[#294A70] ${isModulePath(pathname ?? "", section.href) ? "bg-[#173B5C] text-[#E8F2FF]" : "text-[#A9C3D9]"}`}>
+                    {section.name}
+                  </Link>
+                ))}
+              </div>
+            )}
+            </div>
           );
         })}
       </nav>
-      <ModuleShortcuts collapsed={collapsed} path={pathname}/>
+      <nav aria-label="Preferences" className="mt-5 border-t border-[#294A70] pt-3">
+        <Link href="/preferences" title="Preferences" aria-label="Preferences"
+          aria-current={pathname === "/preferences" ? "page" : pathname === "/workspaces" ? "location" : undefined}
+          className={`flex min-w-0 items-center gap-3 rounded-xl py-2.5 text-sm transition hover:bg-[#294A70] ${collapsed ? "px-3 md:justify-center md:px-0" : "px-3"} ${pathname === "/preferences" || pathname === "/workspaces" ? "bg-[#173B5C] text-[#E8F2FF]" : ""}`}>
+          <span aria-hidden="true" className="shrink-0 text-[23px] leading-none text-[#76C7FF]">⚙</span>
+          <span className={collapsed ? "md:sr-only" : ""}>Preferences</span>
+        </Link>
+      </nav>
 
       <div className={`mt-5 border-t border-[#294A70] pt-3 ${collapsed ? "md:hidden" : ""}`}>
         <SectionTitle title="Notifications" expanded={showNotifications} onClick={() => setShowNotifications(!showNotifications)} />

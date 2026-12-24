@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifyEmailToken } from "@/lib/auth/emailVerification";
+import { hasConfiguredRequestOrigin } from "@/lib/localRequestOrigin";
 
 const RESPONSE_HEADERS = {
   "Cache-Control": "no-store",
@@ -8,7 +9,7 @@ const RESPONSE_HEADERS = {
 export async function POST(request: NextRequest) {
   const origin = request.headers.get("origin");
 
-  if (!origin || origin !== request.nextUrl.origin) {
+  if (!hasConfiguredRequestOrigin(origin)) {
     return NextResponse.json(
       {
         success: false,

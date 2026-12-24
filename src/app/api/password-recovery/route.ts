@@ -1,16 +1,19 @@
 import {after,NextResponse} from "next/server";
 import {Resend} from "resend";
 import {issue,redeem} from "@/lib/auth/recovery";
+import {getConfiguredAppOrigin,hasConfiguredRequestOrigin} from "@/lib/localRequestOrigin";
 
 function reply(message:string,status=200){
   return NextResponse.json({message},{status,headers:{"Cache-Control":"no-store"}});
 }
 export async function POST(req:Request){
   try{
-    const origin=new URL(process.env.APP_URL || "");
+    const configuredOrigin=getConfiguredAppOrigin();
+    if(!configuredOrigin)throw new Error("APP_URL is not configured correctly.");
+    const origin=new URL(configuredOrigin);
     const local=["localhost","127.0.0.1"].includes(origin.hostname);
     if((origin.protocol!=="https:" && !(local&&origin.protocol==="http:")) ||
-        req.headers.get("origin")!==origin.origin)return reply("Invalid origin.",403);
+        !hasConfiguredRequestOrigin(req.headers.get("origin")))return reply("Invalid origin.",403);
     if(!req.headers.get("content-type")?.startsWith("application/json") ||
       Number(req.headers.get("content-length"))>16384)return reply("Invalid request.",400);
     const body=await req.json().catch(()=>null);
@@ -25,8 +28,8 @@ export async function POST(req:Request){
           if(!reset)return;
           const link=origin.origin+"/reset-password#"+reset.token;
           const sent=await new Resend(key).emails.send({from,to:reset.email,
-            subject:"Reset your OPOSSUM password",
-            text:"Open this link on the device running OPOSSUM if you are testing locally. It expires in 15 minutes.\n\n"+link+"\n\nIf you did not request a reset, ignore this email."});
+            subject:"Reset your OPSM password",
+            text:"Open this link on the device running OPSM if you are testing locally. It expires in 15 minutes.\n\n"+link+"\n\nIf you did not request a reset, ignore this email."});
           if(sent.error)console.error("OPOSSUM recovery email rejected by provider.");
         }catch{console.error("OPOSSUM recovery request failed. Check migration 071 and email configuration.");}
       });

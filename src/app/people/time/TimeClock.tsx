@@ -147,7 +147,7 @@ function WorkspaceClock({ workspaceId }: { workspaceId: string }) {
 
   return (
     <ModulePage>
-      <ModuleHeader module={getModuleDefinition("people")} />
+      <ModuleHeader module={{ ...getModuleDefinition("people"), name: "People · Time clock", description: "Track and review actual work shifts and project labor.", status: "Connected" }} />
       <Link href="/people" className="w-fit text-sm font-semibold text-[#F6B1B1] hover:underline">&larr; Back to People</Link>
       {error && <p role="alert" className="rounded-lg border border-red-400/40 bg-red-950/40 p-3 text-sm text-red-200">{error}</p>}
       {notice && <p role="status" className="rounded-lg border border-green-400/30 bg-green-950/35 p-3 text-sm text-green-200">{notice}</p>}

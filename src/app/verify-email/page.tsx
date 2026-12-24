@@ -44,7 +44,7 @@ function VerificationContent() {
       if (response.ok && data.success) {
         setStatus("success");
         setMessage(
-          "Your email address has been successfully verified. You can now sign in to Opossum."
+          "Your email address has been successfully verified. You can now sign in to OPSM."
         );
       } else {
         setStatus("error");
@@ -55,7 +55,7 @@ function VerificationContent() {
     } catch {
       setStatus("error");
       setMessage(
-        "We couldn't connect to Opossum. Please try again."
+        "We couldn't connect to OPSM. Please try again."
       );
     }
   }
@@ -65,7 +65,7 @@ function VerificationContent() {
       <section className="w-full max-w-md rounded-2xl border border-[#dfe3dc] bg-white p-8 shadow-sm">
         <div className="mb-8 text-center">
           <div className="mb-3 text-3xl font-semibold tracking-[0.2em]">
-            OPOSSUM
+            OPSM
           </div>
 
           <p className="text-sm tracking-wide text-[#778278]">

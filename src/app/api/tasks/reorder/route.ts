@@ -5,7 +5,7 @@ import { validateSession } from "@/lib/auth/sessionService";
 import {
   getWorkspaceAccess,
   hasWorkspaceRole,
-} from "@/lib/authorization/workspaceAccess";
+} from "@/lib/authorization/selectedWorkspaceAccess";
 
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

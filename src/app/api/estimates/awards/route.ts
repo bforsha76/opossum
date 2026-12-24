@@ -1,3 +1,4 @@
+import { MarketError,assertMarketAwardAllowed } from "@/lib/market/store";
 import { productionRows } from "@/lib/estimates/production";
 import { NextRequest, NextResponse } from "next/server";
 import { estimateAwardProjectReference } from "@/lib/estimates/jobDetails";
@@ -34,7 +35,7 @@ async function authenticatedSession() {
 }
 
 function failure(error: unknown) {
-  if (error instanceof AwardError || error instanceof TransactionAccessError) {
+  if (error instanceof AwardError || error instanceof TransactionAccessError || error instanceof MarketError) {
     return NextResponse.json({ error: error.message }, { status: error.status });
   }
   console.error("Estimate award request failed", error);
@@ -146,6 +147,7 @@ export async function POST(request: NextRequest) {
         throw new AwardError(409, "Use the project already linked to this estimate or revision.");
       }
 
+      await assertMarketAwardAllowed(client,workspaceId,estimateId,targetId);
       let project = existingProject;
       if (!project) {
         const title = estimate.title?.trim();

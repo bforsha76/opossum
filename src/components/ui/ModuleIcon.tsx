@@ -229,6 +229,7 @@ export default function ModuleIcon({
 
 
     // INVENTORY - STACKED WOOD BOARDS
+                case "supply-chain":
                 case "inventory":
       artwork = (
         <>
