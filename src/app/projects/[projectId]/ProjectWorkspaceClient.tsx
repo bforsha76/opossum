@@ -27,6 +27,7 @@ const milestoneStatuses: { value: MilestoneStatus; label: string }[] = [
   { value: "completed", label: "Completed" },
 ];
 function MilestonesPanel({
+  showForm, setShowForm,
   projectId,
   workspaceId,
   canManageProjects,
@@ -36,6 +37,8 @@ function MilestonesPanel({
   workspaceId: string;
   canManageProjects: boolean;
   tasks: Task[];
+  showForm: boolean;
+  setShowForm: (open: boolean) => void;
 }) {
   const [milestones, setMilestones] = useState<Milestone[]>([]);
   const [loading, setLoading] = useState(true);
@@ -47,7 +50,15 @@ function MilestonesPanel({
   const [targetDate, setTargetDate] = useState("");
   const [status, setStatus] = useState<MilestoneStatus>("not_started");
   const [selectedTasks, setSelectedTasks] = useState<string[]>([]);
-  const [showForm, setShowForm] = useState(false);
+  useEffect(() => {
+    if (!showForm) return;
+    function protectDraft(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    window.addEventListener("beforeunload", protectDraft);
+    return () => window.removeEventListener("beforeunload", protectDraft);
+  }, [showForm]);
   const [sortOrder, setSortOrder] = useState(1);
   const load = useCallback(async (signal?: AbortSignal) => {
     const response = await fetch(`/api/milestones?workspaceId=${workspaceId}&projectId=${encodeURIComponent(projectId)}`, {
@@ -206,11 +217,11 @@ function MilestonesPanel({
                 <div className="min-w-0"><p className="text-xs font-semibold text-[#93C5FD]">{m.reference_number} · Sequence {m.sort_order}</p>
                   <h3 className="mt-2 break-words text-lg font-semibold">{m.name}</h3>
                   {m.description && <p className="mt-2 whitespace-pre-wrap text-sm text-[#B6C7DA]">{m.description}</p>}</div>
-                <button type="button" onClick={() => startEdit(m)} disabled={!canManageProjects || saving || m.description?.startsWith("Managed by Project Kanban")} className="rounded-lg border border-[#365B80] bg-[#142D48] px-3 py-2 text-sm text-[#BFDBFE] hover:bg-[#1B3856]">Edit</button>
+                <button type="button" onClick={() => startEdit(m)} disabled={!canManageProjects || saving || showForm || m.description?.startsWith("Managed by Project Kanban")} className="rounded-lg border border-[#365B80] bg-[#142D48] px-3 py-2 text-sm text-[#BFDBFE] hover:bg-[#1B3856]">Edit</button>
               </div>
               <div className="mt-4 flex flex-wrap items-center gap-4 text-sm">
                 <label className="flex items-center gap-2">Status
-                  <select value={m.status} disabled={!canManageProjects || saving || m.description?.startsWith("Managed by Project Kanban")} onChange={(e) => void updateStatus(m, e.target.value as MilestoneStatus)}
+                  <select value={m.status} disabled={!canManageProjects || saving || showForm || m.description?.startsWith("Managed by Project Kanban")} onChange={(e) => void updateStatus(m, e.target.value as MilestoneStatus)}
                     className="rounded-lg border border-[#36516B] bg-[#10263E] px-3 py-2 text-[#EAF2FC]">
                     {milestoneStatuses.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                   </select>
@@ -358,6 +369,7 @@ const [projectSettingsSuccess, setProjectSettingsSuccess] =
   const [error, setError] = useState<string | null>(null);
   const [taskError, setTaskError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [milestoneOpen, setMilestoneOpen] = useState(false);
   const [tab, setTab] = useState<Tab>("Overview");
   const [sortMode, setSortMode] = useState<"sequence" | "priority">("sequence");
   const [newTask, setNewTask] = useState("");
@@ -818,7 +830,7 @@ async function saveProjectSettings(
                   <button key={item} type="button" disabled={archivingProject} onClick={() => setTab(item)}
                     aria-current={tab === item ? "page" : undefined}
                     className={`rounded-lg px-4 py-2 text-sm font-medium transition ${tab === item ? "bg-[#2563EB] text-white" : "bg-[#142D48] text-[#93C5FD] hover:bg-[#1B3856]"}`}>
-                    {item}
+                    {item}{item === "Milestones" && milestoneOpen && tab !== item ? " · Draft" : ""}
                   </button>
                 ))}
               </nav>
@@ -1043,7 +1055,13 @@ async function saveProjectSettings(
                 </div>
               )}
 
-              {tab === "Milestones" && <MilestonesPanel projectId={projectId} workspaceId={workspaceId} canManageProjects={canManageProjects} tasks={tasks} />}
+              {(tab === "Milestones" || milestoneOpen) && (
+                <div hidden={tab !== "Milestones"}>
+                  <MilestonesPanel projectId={projectId} workspaceId={workspaceId}
+                    showForm={milestoneOpen} setShowForm={setMilestoneOpen}
+                    canManageProjects={canManageProjects} tasks={tasks} />
+                </div>
+              )}
 
               {tab === "Knowledge" && (
                 <RelatedKnowledgePanel
