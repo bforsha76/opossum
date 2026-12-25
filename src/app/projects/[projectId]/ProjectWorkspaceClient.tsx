@@ -1,6 +1,7 @@
 "use client";
 
 import { ProjectEstimateAwards } from "@/components/EstimateAward";
+import ProjectReadinessPanel from "@/components/projects/ProjectReadinessPanel";
 import ProjectMaterials from "@/components/projects/ProjectMaterials";
 
 import Link from "next/link";
@@ -835,6 +836,9 @@ async function saveProjectSettings(
                     <button type="button" onClick={() => setTab("Tasks")} className="rounded-lg bg-[#2563EB] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1D4ED8]">Manage Tasks &rarr;</button>
                   </div>
 
+                  <ProjectReadinessPanel key={workspaceId + ":" + projectId}
+                    workspaceId={workspaceId} projectId={projectId}
+                    openTask={id => { setFocusedTaskId(id); setTab("Tasks"); }} />
                   <ProjectEstimateAwards workspaceId={workspaceId} projectId={projectId} />
                   <ProjectMaterials key={workspaceId + ":" + projectId} workspaceId={workspaceId} projectId={projectId} canManage={canManageProjects} />
 
