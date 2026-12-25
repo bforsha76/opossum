@@ -1,6 +1,7 @@
 "use client";
 
 import { ProjectEstimateAwards } from "@/components/EstimateAward";
+import ProjectTimeline from "@/components/projects/ProjectTimeline";
 import ProjectReadinessPanel from "@/components/projects/ProjectReadinessPanel";
 import ProjectMaterials from "@/components/projects/ProjectMaterials";
 
@@ -932,7 +933,7 @@ async function saveProjectSettings(
                         ? "No task records yet. Add tasks to begin tracking progress and project health."
                         : `${completedCount} of ${tasks.length} tasks are complete. ${outstandingCount} remain outstanding. ${overdueTasks.length} are overdue, ${blockedTasks.length} are blocked, and ${urgentTasks.length} are urgent.`}
                     </p>
-                    <p className="mt-3 text-xs text-[#A9BCD2]">Recent activity and milestone history will be added when their underlying records are connected.</p>
+                    <button type="button" className="mt-3 text-sm text-[#93C5FD] underline" onClick={() => setTab("Activity")}>View project activity</button>
                   </section>
                 </div>
               )}
@@ -1052,7 +1053,7 @@ async function saveProjectSettings(
                 />
               )}
               {tab === "Files" && <div className="mt-6"><h2 className="text-xl font-semibold">Project Files</h2><p className="mt-2 text-sm text-[#A9BCD2]">File attachments are planned; uploads are not yet enabled.</p></div>}
-              {tab === "Activity" && <div className="mt-6"><h2 className="text-xl font-semibold">Project Activity</h2><p className="mt-2 text-sm text-[#A9BCD2]">An activity timeline will be added in a future step.</p></div>}
+              {tab === "Activity" && <ProjectTimeline key={workspaceId + ":" + projectId} workspaceId={workspaceId} projectId={projectId} />}
            {tab === "Settings" && (
   <div className="mt-6 max-w-3xl">
 
