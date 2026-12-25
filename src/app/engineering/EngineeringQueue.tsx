@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import DrawingRegister from "@/components/engineering/DrawingRegister";
 import EngineeringRoutes from "@/components/projects/EngineeringRoutes";
 import { projectCadMetadataCsv } from "@/lib/engineering/projectCadMetadata";
 
@@ -76,6 +77,7 @@ export default function EngineeringQueue({
             <div className="flex flex-wrap items-center gap-2">
               <Link href={"/projects/" + job.id} className={action}>Open project</Link>
               {canEdit && <EngineeringRoutes key={workspaceId + ":" + job.id} workspaceId={workspaceId} projectId={job.id} />}
+              <DrawingRegister key={workspaceId + ":" + job.id} workspaceId={workspaceId} projectId={job.id} projectName={job.name} />
               <button type="button" onClick={() => download(job)} className={action}>Export CAD metadata CSV</button>
             </div>
           </article>
