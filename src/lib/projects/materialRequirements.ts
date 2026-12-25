@@ -141,7 +141,10 @@ export async function matchCatalogItems(c:PoolClient,w:string,p:string,user:stri
     SELECT a.id AS catalog,a.name AS title,a.unit AS "catalogUnit",a.sku,
       i.record_id AS live,u.code AS "unitCode",u.name AS "unitName"
     FROM public.estimate_material_catalog a
-    JOIN public.inventory_items i ON i.workspace_id=a.workspace_id AND upper(btrim(i.sku))=a.sku
+    JOIN public.material_identity_links l ON (l.workspace_id,l.catalog_id)=(a.workspace_id,a.id)
+    JOIN public.material_identity_candidates v ON (v.workspace_id,v.catalog_id)=(a.workspace_id,a.id)
+      AND v.candidate_status='eligible' AND v.candidate_inventory_id=l.inventory_item_id
+    JOIN public.inventory_items i ON (i.workspace_id,i.record_id)=(l.workspace_id,l.inventory_item_id)
     JOIN public.opossum_records r ON (r.workspace_id,r.id)=(i.workspace_id,i.record_id)
     JOIN public.inventory_units u ON (u.workspace_id,u.id)=(i.workspace_id,i.unit_id)
     WHERE a.workspace_id=$1 AND a.id=ANY($2::uuid[]) AND a.archived_at IS NULL
@@ -161,7 +164,7 @@ export async function matchCatalogItems(c:PoolClient,w:string,p:string,user:stri
     await c.query(`INSERT INTO public.opossum_audit_log(workspace_id,actor_user_id,record_id,module_key,action,new_data)
       VALUES($1,$2,$3,'projects','project.material_matched',$4::jsonb)`,
       [w,user,p,JSON.stringify({estimateId:source.estimateId,revision:source.revision,line:source.line,
-      inventoryItemId:item.live,catalogId:item.catalog,sku:item.sku,method:"catalog_sku"})]);
+      inventoryItemId:item.live,catalogId:item.catalog,sku:item.sku,method:"material_identity_link"})]);
     count++;
   }
   return count;

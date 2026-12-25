@@ -1,3 +1,4 @@
+import { planAwardMaterials, linkAwardMaterials } from "@/lib/estimates/awardMaterials";
 import { MarketError,assertMarketAwardAllowed } from "@/lib/market/store";
 import { productionRows } from "@/lib/estimates/production";
 import { NextRequest, NextResponse } from "next/server";
@@ -38,6 +39,11 @@ function failure(error: unknown) {
   if (error instanceof AwardError || error instanceof TransactionAccessError || error instanceof MarketError) {
     return NextResponse.json({ error: error.message }, { status: error.status });
   }
+  const code = (error as {code?:string} | null)?.code;
+  if (code && ["40001","40P01","55P03","23505","55000","22023"].includes(code)) {
+    return NextResponse.json({ error: "Material or project data changed or requires review. Refresh the award and try again." }, { status: 409 });
+  }
+  if (code === "42501") return NextResponse.json({error:"You do not have permission to register award materials."},{status:403});
   console.error("Estimate award request failed", error);
   return NextResponse.json({ error: "Could not process the estimate award." }, { status: 500 });
 }
@@ -48,13 +54,26 @@ export async function GET(request: NextRequest) {
     const workspaceId = request.nextUrl.searchParams.get("workspaceId");
     const estimateId = request.nextUrl.searchParams.get("estimateId");
     const projectId = request.nextUrl.searchParams.get("projectId");
+    const previewRevision = request.nextUrl.searchParams.get("previewRevision");
+    if (previewRevision !== null && (!isId(estimateId) || projectId !== null || !isRevision(previewRevision))) {
+      throw new AwardError(400,"Choose a saved estimate revision.");
+    }
     if (!isId(workspaceId) || (estimateId === null ? !isId(projectId) : !isId(estimateId) || projectId !== null)) {
       throw new AwardError(400, "Choose an estimate or project.");
     }
     const data = await withTransaction(async client => {
       await requireTransactionAccess(client, {
-        workspaceId, userId: session.user.id, sessionId: session.id, allowedRoles: readers,
+        workspaceId, userId: session.user.id, sessionId: session.id, allowedRoles: previewRevision !== null ? editors : readers,
       });
+      if (previewRevision !== null) {
+        const {rows:[saved]}=await client.query<{lines:unknown}>(
+          `SELECT h.snapshot->'lines' AS lines FROM public.estimate_revisions h
+           JOIN public.opossum_records r ON (r.workspace_id,r.id)=(h.workspace_id,h.estimate_record_id)
+           WHERE h.workspace_id=$1 AND h.estimate_record_id=$2 AND h.revision=$3 AND r.lifecycle_status='active'`,
+           [workspaceId,estimateId,previewRevision]);
+        if(!saved)throw new AwardError(404,"Saved estimate revision is unavailable.");
+        return {plan:await planAwardMaterials(client,workspaceId,saved.lines)};
+      }
       const result = await client.query(
         `SELECT a.estimate_id AS "estimateId", a.revision::text, a.project_id AS "projectId",
                 a.recorded_at AS "recordedAt", p.name AS "projectName", p.reference_number AS "projectReference",
@@ -102,6 +121,12 @@ export async function POST(request: NextRequest) {
         workspaceId, userId: session.user.id, sessionId: session.id,
         allowedRoles: createProject ? projectCreators : editors,
       });
+      // Serialize catalog/registration writers during the final review and award.
+      // Ordinary reads remain available; a lock conflict returns a retryable error.
+      await client.query("SET LOCAL lock_timeout='5s'");
+      await client.query(`LOCK TABLE public.estimate_material_catalog, public.inventory_items,
+        public.inventory_categories, public.inventory_units, public.inventory_locations,
+        public.inventory_warehouses, public.project_material_matches IN SHARE ROW EXCLUSIVE MODE`);
       const existingProject = targetId ? (await client.query<{ id: string; name: string; reference: string }>(
         `SELECT p.record_id AS id,p.name,p.reference_number AS reference FROM public.projects p
          JOIN public.opossum_records r ON (r.workspace_id,r.id) = (p.workspace_id,p.record_id)
@@ -117,11 +142,12 @@ export async function POST(request: NextRequest) {
         description: string | null;
         price: string | null;
         reference: string | null;
+        lines: unknown;
       }>(
         `SELECT e.project_record_id AS "projectId", h.snapshot->>'projectId' AS "snapshotProjectId",
                 coalesce(nullif(btrim(h.snapshot#>>'{jobDetails,projectTitle}'),''),h.snapshot->>'title') AS title,
                 h.snapshot->>'description' AS description,h.snapshot->>'estimatedPrice' AS price,
-                h.snapshot->>'reference_number' AS reference
+                h.snapshot->>'reference_number' AS reference, h.snapshot->'lines' AS lines
          FROM public.estimate_records e
          JOIN public.opossum_records r ON (r.workspace_id,r.id) = (e.workspace_id,e.record_id)
          JOIN public.estimate_revisions h ON (h.workspace_id,h.estimate_record_id) = (e.workspace_id,e.record_id)
@@ -148,6 +174,19 @@ export async function POST(request: NextRequest) {
       }
 
       await assertMarketAwardAllowed(client,workspaceId,estimateId,targetId);
+      const plan=await planAwardMaterials(client,workspaceId,estimate.lines,true);
+      if(plan.materials.some(row=>row.action==="review"))throw new AwardError(409,"Resolve the materials marked for review in a saved revision before awarding.");
+      if(data?.materialToken!==plan.token)throw new AwardError(409,"Review the current materials before confirming the award.");
+      const newItems=Array.from(new Set(plan.materials.filter(row=>row.action==="register").map(row=>row.sourceId!)));
+      const locations=data?.materialLocations;
+      if(newItems.length){
+        await requireTransactionAccess(client,{workspaceId,userId:session.user.id,sessionId:session.id,allowedRoles:projectCreators});
+        if(!locations||typeof locations!=="object"||Array.isArray(locations)||Object.keys(locations).length!==newItems.length||
+          newItems.some(id=>!Object.hasOwn(locations,id)||!plan.locations.some(loc=>loc.id===locations[id]))) {
+          throw new AwardError(400,"Choose an active preferred stock location for every new material.");
+        }
+      }
+
       let project = existingProject;
       if (!project) {
         const title = estimate.title?.trim();
@@ -181,10 +220,11 @@ export async function POST(request: NextRequest) {
         `INSERT INTO public.estimate_awards (workspace_id,estimate_id,revision,project_id,recorded_by)
          VALUES ($1,$2,$3,$4,$5)`, [workspaceId, estimateId, revision, project.id, session.user.id]
       );
+      const counts=await linkAwardMaterials(client,workspaceId,estimateId,session.user.id,session.id,plan,locations??{});
       await client.query(
         `INSERT INTO public.opossum_audit_log (workspace_id,actor_user_id,record_id,module_key,action,new_data)
-         VALUES ($1,$2,$3,'estimate','estimate.awarded',jsonb_build_object('revision',$4::text,'projectId',$5::uuid))`,
-        [workspaceId, session.user.id, estimateId, revision, project.id]
+         VALUES ($1,$2,$3,'estimate','estimate.awarded',jsonb_build_object('revision',$4::text,'projectId',$5::uuid,'registeredMaterials',$6::int,'matchedLines',$7::int))`,
+        [workspaceId, session.user.id, estimateId, revision, project.id, counts.registered, counts.matched]
       );
       return { projectId: project.id, revision, projectName: project.name, projectReference: project.reference };
     });
