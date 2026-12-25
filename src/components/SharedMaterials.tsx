@@ -1,13 +1,14 @@
 "use client";
 import {useEffect,useState,useRef} from "react";
+import {findMaterials,quantityLabel,stockLabel,selectable,type MaterialChoice} from "@/lib/inventory/materialSelection";
 export type SharedMaterial={id:string;name:string;sku:string;category:string;unit:string;unitCost:number;supplier:string;notes:string;createdAt:string;updatedAt:string;hardwood?:unknown;archived:boolean;revision:number};
-type Data={workspaceId:string;manage:boolean;items:SharedMaterial[]};
+type Data={workspaceId:string;manage:boolean;choices:MaterialChoice[];items:SharedMaterial[]};
 const endpoint="/api/inventory/catalog";
 export async function catalogRequest(workspaceId?:string,action?:string,items?:unknown[]):Promise<Data>{
  const res=await fetch(endpoint+(workspaceId?"?workspaceId="+encodeURIComponent(workspaceId):""),action?
   {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({workspaceId,action,items})}:{cache:"no-store"});
  const data=await res.json();
- if(!res.ok||!Array.isArray(data?.items))throw Error(data?.error||"Shared catalog unavailable.");
+ if(!res.ok||!Array.isArray(data?.items)||!Array.isArray(data?.choices)||(workspaceId&&data.workspaceId!==workspaceId))throw Error(data?.error||"Shared catalog unavailable.");
  return data;
 }
 export function displayMaterial(x:SharedMaterial){
@@ -44,6 +45,8 @@ export function CatalogControls({catalog,local}:{catalog:ReturnType<typeof useMa
  const [selected,choose]=useState<string[]>([]);
  const [message,tell]=useState("");
  const {data,busy}=catalog;
+ const [search,setSearch]=useState("");
+ const results=findMaterials(data?.choices??[],search);
  const key=(x:BrowserItem)=>x.sku.trim().toUpperCase()||"MAT-"+x.id.split("-").join("").toUpperCase();
  const candidates=local.filter(x=>x.estimatedMaterial&&!data?.items.some(y=>y.id.toLowerCase()===x.id.toLowerCase()));
  const blocked=(x:BrowserItem)=>data?.items.some(y=>y.sku===key(x))||candidates.filter(y=>key(y)===key(x)).length>1;
@@ -57,6 +60,19 @@ export function CatalogControls({catalog,local}:{catalog:ReturnType<typeof useMa
  return <div className="space-y-3 text-sm text-[#B9D4EE]">
   <div className="flex flex-wrap items-center gap-3"><strong>{data?"Shared workspace catalog":catalog.error||"Loading shared catalog…"}</strong>
    <button type="button" disabled={busy} className={btn} onClick={()=>{choose([]);tell("");catalog.refresh()}}>Refresh catalog</button></div>
+  {data&&<details className="rounded-lg border border-[#375674] p-3">
+   <summary className="cursor-pointer font-semibold">Estimate availability ({data.choices.length})</summary>
+   <input type="search" aria-label="Search shared materials" placeholder="Search name, SKU, supplier, category or reference" value={search}
+    onChange={e=>setSearch(e.target.value)} className="my-3 w-full rounded-lg border border-[#426584] bg-[#08182B] p-3"/>
+   <div className="max-h-80 overflow-auto">
+    {!results.length&&<p>No matching materials.</p>}
+    {results.map(m=><div key={m.id} className="flex flex-wrap justify-between gap-2 border-t border-[#375674] py-3">
+     <span>{m.name} · {m.sku||"No SKU"} · ${m.unitCost.toFixed(2)} / {m.unit}</span>
+     <span className={selectable(m)?"text-[#91D8EF]":"text-amber-200"}>{m.available===null||!selectable(m)?stockLabel(m):
+       [m.reference,"On hand "+quantityLabel(m.onHand,m.unit),"Reserved "+quantityLabel(m.reserved,m.unit),"Available "+quantityLabel(m.available,m.unit)].join(" · ")}</span>
+    </div>)}
+   </div>
+  </details>}
   {data?.manage&&!!candidates.length&&<details className="rounded-lg border border-[#375674] p-3">
    <summary className="cursor-pointer font-semibold">Import browser materials ({candidates.length})</summary>
    <p className="my-3">Select only materials intended for this workspace ({data.workspaceId}). Cost, supplier and notes will be shared. No inventory will be received. Duplicate SKUs are blocked.</p>

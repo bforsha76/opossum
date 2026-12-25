@@ -1,5 +1,5 @@
 "use client";
-import {displayMaterial,useMaterialCatalog} from "@/components/SharedMaterials";
+import {useMaterialCatalog} from "@/components/SharedMaterials";
 
 import { parsePlan, productionRows, singlePart, type ProductionPart, type ProductionPlan } from "@/lib/estimates/production";
 import ProductionSummary from "@/components/ProductionSummary";
@@ -26,8 +26,9 @@ import {
 import { getModuleDefinition } from "@/lib/config/modules";
 
 const definition = getModuleDefinition("estimate");
-import { workspaceStorageKey } from "@/lib/workspaceStorage";
-const inventoryStorageKey = "opossum-inventory-v1";
+import MaterialSearch from "./MaterialSearch";
+import {selectable,type MaterialChoice} from "@/lib/inventory/materialSelection";
+
 const inputClass =
   "w-full rounded-lg border border-[#315574] bg-[#08182B] px-3 py-2.5 text-sm text-[#E8F2FF] outline-none focus:border-[#20A66A] disabled:opacity-50";
 
@@ -39,14 +40,7 @@ type Project = {
   status: string;
   lifecycle_status: string;
 };
-export type CatalogItem = {
-  id: string;
-  name: string;
-  sku: string;
-  quantity: number;
-  unit: string;
-  unitCost: number;
-};
+export type CatalogItem = MaterialChoice;
 export type ShopProcess = { name: string; unit: string };
 export type LaborSettings = { customProcesses: ShopProcess[]; version: string; hourlyRate: string; minutes: Record<string, string> };
 
@@ -281,25 +275,6 @@ function makeBlankLine(category: CostCategory = "material"): EstimateLine {
   };
 }
 
-function parseCatalog(raw: string | null): CatalogItem[] {
-  if (!raw) return [];
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter((value): value is CatalogItem => {
-      if (!value || typeof value !== "object") return false;
-      const item = value as Record<string, unknown>;
-      return typeof item.id === "string" && typeof item.name === "string" &&
-        typeof item.sku === "string" && typeof item.quantity === "number" &&
-        Number.isFinite(item.quantity) && typeof item.unit === "string" &&
-        typeof item.unitCost === "number" && Number.isFinite(item.unitCost) &&
-        item.quantity >= 0 && item.unitCost >= 0;
-    });
-  } catch {
-    return [];
-  }
-}
-
 function emptyEstimate() {
   return {
     id: null as string | null,
@@ -458,13 +433,6 @@ function RevisionSnapshot({ workspaceId, estimate, revision, projects, canManage
   );
 }
 
-function benchCatalog(scopeWorkspace:string,scopeUser:string){
-    try{
-      const rows:unknown=JSON.parse(window.localStorage.getItem(workspaceStorageKey(inventoryStorageKey,scopeWorkspace,scopeUser))??"[]");
-      return Array.isArray(rows)?parseCatalog(JSON.stringify(rows.filter(x=>x&&!x.estimatedMaterial))):[];
-    }catch{return [];}
-  }
-
 export default function EstimatesClient({
   userId,
   workspaceId,
@@ -492,9 +460,9 @@ export default function EstimatesClient({
   const [openingEditor, setOpeningEditor] = useState(false);
   const [starterProcesses, setStarterProcesses] = useState<ShopProcess[]>([]);
   const shopProcesses = [...starterProcesses, ...(laborSettings?.customProcesses ?? [])];
-  const [localCatalog,setCatalog]=useState<CatalogItem[]>([]);
   const sharedMaterials=useMaterialCatalog(workspaceId);
-  const catalog=[...parseCatalog(JSON.stringify((sharedMaterials.data?.items??[]).filter(x=>!x.archived).map(displayMaterial))),...localCatalog];
+  const choices=sharedMaterials.data?.choices??[];
+  const catalog=choices.filter(selectable);
   const [quoteRefresh,setQuoteRefresh]=useState(0);
   const [catalogItemId, setCatalogItemId] = useState("");
   const selectedCatalogMaterial = catalog.find(item => item.id === catalogItemId) ?? null;
@@ -510,7 +478,7 @@ export default function EstimatesClient({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [loadingCatalog, setLoadingCatalog] = useState(true);
+  const loadingCatalog = !sharedMaterials.data && !sharedMaterials.error;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -559,20 +527,8 @@ export default function EstimatesClient({
       }
     }
 
-    function loadCatalog() {
-      setLoadingCatalog(true);
-      const items = benchCatalog(workspaceId,userId);
-      setCatalog(items);
-      setLoadingCatalog(false);
-    }
-
     void loadData();
-    loadCatalog();
-    window.addEventListener("storage", loadCatalog);
-    return () => {
-      controller.abort();
-      window.removeEventListener("storage", loadCatalog);
-    };
+    return () => controller.abort();
   }, [workspaceId,userId]);
 
   const [chosenPart,setChosenPart]=useState("main");
@@ -737,7 +693,7 @@ export default function EstimatesClient({
           componentId: activePart.id,
           category: "material",
           description: item.name,
-          sourceInventoryItemId: item.id,
+          sourceInventoryItemId: item.liveId ?? item.id,
           sourceInventoryName: item.name,
           quantity: "1",
           unit: item.unit,
@@ -907,7 +863,7 @@ export default function EstimatesClient({
       {creatingMaterial && canManageEstimates && <MaterialEntryWindow workspaceId={workspaceId} onReturn={() => setCreatingMaterial(false)}
         onSaved={id => {
           sharedMaterials.refresh();
-          if (!groupWindow) setCatalogItemId(id);
+          if (!groupWindow) {setCatalogItemId(id);}
         }} />}
 
       {groupWindow && canManageEstimates && <GroupWindow trade={groupWindow.trade} kind={groupWindow.kind} recipe={groupWindow.recipe}
@@ -1156,19 +1112,14 @@ export default function EstimatesClient({
 
                     <p className="text-sm font-semibold text-[#94EAC3]">Add to {row.name||"this component"}</p>
                     <div className="grid min-w-0 grid-cols-1 gap-3">
-              <label className="space-y-2 text-sm text-[#A7C4DC]">
-                <span>Material catalog</span>
-                <select className={inputClass+" w-full min-w-0 max-w-full"} value={catalogItemId} onChange={(event) => setCatalogItemId(event.target.value)} disabled={!canManageEstimates || saving || loadingCatalog}>
-                  <option value="">{loadingCatalog ? "Loading material catalog..." : "Select a material"}</option>
-                  {catalog.map((item) => <option key={item.id} value={item.id}>{item.name}{item.sku ? ` · ${item.sku}` : ""} · {`$${item.unitCost.toFixed(2)} / ${item.unit}`}</option>)}
-                </select>
-              </label>
+              <MaterialSearch key={workspaceId+":"+activePart.id} choices={choices} selected={selectedCatalogMaterial}
+                choose={setCatalogItemId} disabled={!canManageEstimates || saving} loading={loadingCatalog}/>
               <div className="flex min-w-0 flex-wrap items-center gap-3">
                 <CreateMaterialButton onClick={() => setCreatingMaterial(true)} />
                 {sharedMaterials.error&&<p role="alert">{sharedMaterials.error}</p>}<button type="button" className="text-xs text-[#9DCCFF] underline" onClick={()=>{sharedMaterials.refresh();setQuoteRefresh(v=>v+1)}}>Refresh catalog and quotes</button>
-                <MaterialPricePicker key={JSON.stringify([quoteRefresh, workspaceId, catalogItemId, selectedCatalogMaterial?.sku, selectedCatalogMaterial?.unit])}
-                  workspaceId={workspaceId} material={selectedCatalogMaterial}
-                  disabled={!canManageEstimates || saving} onAdd={addCatalogItem} />
+                {selectedCatalogMaterial&&<MaterialPricePicker key={JSON.stringify([quoteRefresh, workspaceId, catalogItemId, selectedCatalogMaterial?.sku, selectedCatalogMaterial?.unit])}
+                  workspaceId={workspaceId} material={selectedCatalogMaterial} priceBasis={selectedCatalogMaterial.state==="live"?"inventory":"catalog"}
+                  disabled={!canManageEstimates || saving} onAdd={addCatalogItem} />}
                 <ActionButton type="button" variant="secondary" onClick={addManualLine} disabled={!canManageEstimates || saving}>Add Cost Line</ActionButton>
               </div>
             </div>

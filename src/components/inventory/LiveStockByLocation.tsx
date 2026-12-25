@@ -1,5 +1,6 @@
 "use client";
 
+import {quantityLabel} from "@/lib/inventory/materialSelection";
 import { useEffect, useState } from "react";
 
 type Location = { id: string; name: string };
@@ -86,7 +87,7 @@ export default function LiveStockByLocation({workspaceId}:{workspaceId:string}) 
                   <th scope="row" className="px-3 py-2 text-left">{row.name} <span className="block text-xs font-normal text-[#A9C3D9]">{row.reference}</span></th>
                   <td className="px-3 py-2">{row.sku || "—"}</td>
                   <td className="px-3 py-2">{row.location}</td>
-                  <td className="px-3 py-2 tabular-nums">{row.quantity.replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "")} {row.unit}</td>
+                  <td className="px-3 py-2 tabular-nums">{quantityLabel(row.quantity,row.unit)}</td>
                 </tr>
               ))}
             </tbody>

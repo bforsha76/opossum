@@ -1,3 +1,4 @@
+import {materialSelectionQuery} from "@/lib/inventory/materialSelectionQuery";
 import {NextRequest,NextResponse} from "next/server";
 import { getSessionCookie } from "@/lib/auth/sessionCookies";
 import { validateSession } from "@/lib/auth/sessionService";
@@ -81,13 +82,14 @@ async function handle(req:NextRequest,write:boolean){
    const rows=await c.query(`SELECT id,sku,name,category,unit,unit_cost::float8 AS "unitCost",supplier,notes,hardwood,revision,
      created_at AS "createdAt",updated_at AS "updatedAt",archived_at IS NOT NULL AS archived
      FROM public.estimate_material_catalog WHERE workspace_id=$1 ORDER BY lower(name),sku`,[w]);
-   return {workspaceId:w,manage:["owner","admin"].includes(current.access.role),items:rows.rows};
+   const choices=(await c.query(materialSelectionQuery,[w])).rows;
+   return {workspaceId:w,choices,manage:["owner","admin"].includes(current.access.role),items:rows.rows};
   });
   return NextResponse.json(result,{headers:{"Cache-Control":"no-store"}});
  }catch(e){
   if(e instanceof CatalogError||e instanceof TransactionAccessError)return NextResponse.json({error:e.message},{status:e.status});
   console.error("Shared materials",e);
-  return NextResponse.json({error:"Could not access the shared catalog. Verify migration 063."},{status:500});
+  return NextResponse.json({error:"Could not access the shared catalog. Verify migrations 063 and 077."},{status:500});
  }
 }
 export function GET(req:NextRequest){return handle(req,false)}

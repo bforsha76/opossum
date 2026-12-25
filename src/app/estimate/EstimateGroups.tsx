@@ -95,7 +95,7 @@ export function GroupWindow({ kind, trade, recipe, workspaceId, catalog, process
         ? { category: kind, description: p.label, shopProcess: p.ref, workQuantity: p.qty, workUnit: p.unit,
             unit: "hr", laborProfileVersion: settings?.version }
         : { category: kind, description: p.label, quantity: p.qty, unit: p.unit,
-            unitCost: catalog.find(m => m.id === p.ref)!.unitCost.toFixed(2), sourceInventoryItemId: p.ref, sourceInventoryName: p.label });
+            unitCost: catalog.find(m => m.id === p.ref)!.unitCost.toFixed(2), sourceInventoryItemId: catalog.find(m => m.id === p.ref)?.liveId ?? p.ref, sourceInventoryName: p.label });
       const body = creating ? { workspaceId, name: groupName, kind, trade: groupTrade, parts: chosen } :
         { workspaceId, rememberDining, line: { category: kind, description: groupName, unit: "group", group: { parts: components, size: dining ? size : null } } };
       const response = await fetch("/api/estimates?view=" + (creating ? "groups" : "priceGroup"), {
@@ -137,7 +137,7 @@ export function GroupWindow({ kind, trade, recipe, workspaceId, catalog, process
                 const option = options.find(o => o.ref === e.target.value);
                 change(i, option ?? { ref: "", unit: "", label: "" });
               }}><option value="">Select {kind === "labor" ? "process" : "material"}</option>
-                {available.map(o => <option key={o.ref} value={o.ref}>{o.label} · {o.unit}</option>)}</select></label>
+                {available.map(o => <option key={o.ref} value={o.ref}>{o.label} · {o.unit}{kind==="material" && " · "+(catalog.find(m=>m.id===o.ref)?.sku||"No SKU")}</option>)}</select></label>
             <label>Quantity {p.unit && `(${p.unit})`}<input required className={field} type="number" min="0.0001" max="1000000" step="0.0001"
               value={p.qty} onChange={e => change(i, { qty:e.target.value })} /></label>
             {creating && <button type="button" className={button} disabled={parts.length === 1} onClick={() => setParts(parts.filter((_,n) => n!==i))}>Remove</button>}
