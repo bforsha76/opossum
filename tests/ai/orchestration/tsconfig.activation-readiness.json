@@ -1,0 +1,6 @@
+{
+ "extends":"../../../tsconfig.json",
+ "compilerOptions":{"target":"ES2022","strict":true,"noEmit":true,"incremental":false,"types":["node"]},
+ "include":[],
+ "files":["activation-readiness.test.ts","../../../src/app/api/ai/orchestration/activation-readiness/route.ts"]
+}

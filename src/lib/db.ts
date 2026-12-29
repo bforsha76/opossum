@@ -1,4 +1,5 @@
 import { Pool } from "pg";
+import { DISPOSABLE_MODE, DISPOSABLE_PATTERN, disposableCommandCenterTarget } from "./ai/orchestration/commandCenter/previewTarget";
 
 const connectionString = process.env.DATABASE_URL;
 
@@ -25,14 +26,18 @@ const allowedHosts = [
 
 if (
   testMode !== undefined &&
-  testMode !== "knowledge-api"
+  testMode !== "knowledge-api" && testMode !== DISPOSABLE_MODE
 ) {
   throw new Error(
     "DATABASE SAFETY CHECK FAILED: Unknown test mode."
   );
 }
 
-if (testMode === "knowledge-api") {
+if (testMode === DISPOSABLE_MODE) {
+  if (disposableCommandCenterTarget(process.env) !== databaseName) {
+    throw new Error("DATABASE SAFETY CHECK FAILED: Invalid disposable Command Center test environment.");
+  }
+} else if (testMode === "knowledge-api") {
 
   if (
     process.env.NODE_ENV !== "development" ||
@@ -62,6 +67,9 @@ if (testMode === "knowledge-api") {
   // Never permit the isolated Knowledge database to be
   // accessed through the normal application environment.
 
+  if (DISPOSABLE_PATTERN.test(databaseName)) {
+    throw new Error("DATABASE SAFETY CHECK FAILED: Disposable Command Center test mode is required.");
+  }
   if (databaseName === knowledgeTestDatabase) {
 
     throw new Error(
@@ -98,7 +106,7 @@ var opossumDbPool: Pool | undefined;
 }
 
 export const db =
-(testMode === "knowledge-api"
+(testMode !== undefined
   ? undefined
   : globalThis.opossumDbPool) ??
 new Pool({
@@ -111,7 +119,7 @@ allowExitOnIdle: false,
 
 if (
   process.env.NODE_ENV !== "production" &&
-  testMode !== "knowledge-api"
+  testMode === undefined
 ) {
   globalThis.opossumDbPool = db;
 }

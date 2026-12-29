@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import Link from "next/link";
 import { searchIndustryFoundation } from "@/lib/ai/industryFoundation";
+import CommandCenterEvidencePanel from "@/components/ai/CommandCenterEvidencePanel";
 
 type Message = {
   id: string;
@@ -119,11 +120,15 @@ export default function AICommandCenter({
   businessOverview,
   renderPanels,
   onShowLiveOverview,
+  previewEnabled = false,
+  privateAllowed = false,
 }: {
   workspaceId: string;
   businessOverview?: ReactNode;
   renderPanels?: (panels: CommandPanels, commandInterface: ReactNode) => ReactNode;
   onShowLiveOverview?: () => void;
+  previewEnabled?: boolean;
+  privateAllowed?: boolean;
 }) {  const [messages, setMessages] = useState<Message[]>([
     {
       id: "welcome",
@@ -989,6 +994,8 @@ if (!controller.signal.aborted) {
 </section>          </div>
         </div>
 
+{previewEnabled && <CommandCenterEvidencePanel workspaceId={workspaceId} privateAllowed={privateAllowed} />}
+
 {/* FOOTER */}
 <footer className="border-t border-[#28577A] bg-[#08182B]/40 px-6 py-4 sm:px-8">
   <div className="flex flex-wrap items-center gap-3">
@@ -998,8 +1005,9 @@ if (!controller.signal.aborted) {
     />
 
     <p className="text-xs leading-5 text-[#91ACC5]">
-      Prototype status: no live AI model, connected business records,
-      external requests, or automated business actions.
+      {previewEnabled
+        ? "Isolated evidence preview: no live AI model, external provider requests, or automated business actions."
+        : "Prototype status: no live AI model, connected business records, external requests, or automated business actions."}
     </p>
   </div>
 </footer>      </div>

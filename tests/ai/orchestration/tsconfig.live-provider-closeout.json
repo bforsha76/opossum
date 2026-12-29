@@ -1,0 +1,6 @@
+{
+ "extends":"../../../tsconfig.json",
+ "compilerOptions":{"target":"ES2022","strict":true,"noEmit":true,"incremental":false,"types":["node"]},
+ "include":[],
+ "files":["live-provider-closeout.test.ts","../../../scripts/ai/aio12f-readonly-reconciliation.ts"]
+}

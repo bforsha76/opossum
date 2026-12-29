@@ -1,0 +1,15 @@
+{
+  "extends": "../../../tsconfig.json",
+  "compilerOptions": {
+    "target": "ES2022",
+    "strict": true,
+    "noEmit": true,
+    "incremental": false,
+    "types": ["node"]
+  },
+  "include": [],
+  "files": [
+    "../../../src/app/api/ai/orchestration/context/route.ts",
+    "command-center-context.test.ts"
+  ]
+}

@@ -1,0 +1,6 @@
+{
+ "extends":"../../../tsconfig.json",
+ "compilerOptions":{"target":"ES2022","strict":true,"noEmit":true,"incremental":false,"types":["node"]},
+ "include":[],
+ "files":["activation-closeout.test.ts","../../../scripts/ai/aio13e-readonly-readiness.ts"]
+}

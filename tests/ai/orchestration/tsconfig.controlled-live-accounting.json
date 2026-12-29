@@ -1,0 +1,6 @@
+{
+ "extends":"../../../tsconfig.json",
+ "compilerOptions":{"target":"ES2022","strict":true,"noEmit":true,"incremental":false,"types":["node"]},
+ "include":[],
+ "files":["controlled-live-accounting.test.ts","../../../scripts/ai/aio12d-disposable-verification.ts"]
+}

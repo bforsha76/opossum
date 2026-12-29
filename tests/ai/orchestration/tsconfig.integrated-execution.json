@@ -1,0 +1,6 @@
+{
+ "extends":"../../../tsconfig.json",
+ "compilerOptions":{"target":"ES2022","strict":true,"noEmit":true,"incremental":false,"types":["node"]},
+ "include":[],
+ "files":["integrated-execution.test.ts","../../../src/app/api/ai/orchestration/integrated-execution/route.ts","../../../scripts/ai/aio13d-worker.ts"]
+}

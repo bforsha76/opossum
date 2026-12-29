@@ -1,0 +1,6 @@
+{
+  "extends": "../../../tsconfig.json",
+  "compilerOptions": {"target":"ES2022","strict":true,"noEmit":true,"incremental":false,"types":["node"]},
+  "include": [],
+  "files": ["../../../scripts/ai/aio12b-ollama-qualification.ts","ollama-qualification.test.ts"]
+}

@@ -12,8 +12,8 @@ import type {DashboardRole} from "@/lib/dashboard/operations";
 interface RecentActivityEntry {
   id:string; module_key:string|null; action:string; created_at:string;
 }
-type CoreDashboardProps={workspaceId:string;workspaceName:string;userId:string;role:DashboardRole;logoUrl?:string};
-export default function CoreDashboard({workspaceId,workspaceName,userId,role,logoUrl}:CoreDashboardProps){
+type CoreDashboardProps={workspaceId:string;workspaceName:string;userId:string;role:DashboardRole;logoUrl?:string;commandCenterPreview?:boolean};
+export default function CoreDashboard({workspaceId,workspaceName,userId,role,logoUrl,commandCenterPreview=false}:CoreDashboardProps){
   const model=useCoreOperations(workspaceId);
   const panelLayout=useDashboardPanels(workspaceId,userId);
   const [systemHealth,setSystemHealth]=useState<"checking"|"online"|"offline">("checking");
@@ -166,7 +166,7 @@ export default function CoreDashboard({workspaceId,workspaceName,userId,role,log
         {logoUrl&&<img src={logoUrl} alt={workspaceName} className={`max-h-20 max-w-44 object-contain ${/^Fibonatree\b/i.test(workspaceName)?"brightness-0 invert":""}`}/>}
       </header>
       <div className="mx-auto max-w-[100rem] px-4 py-6 sm:px-8">
-        <AICommandCenter workspaceId={workspaceId} onShowLiveOverview={()=>panelLayout.show("liveBusinessOverview")}
+        <AICommandCenter workspaceId={workspaceId} previewEnabled={commandCenterPreview} privateAllowed={role==="owner"||role==="admin"} onShowLiveOverview={()=>panelLayout.show("liveBusinessOverview")}
           renderPanels={(commandPanels,commandInterface)=><DashboardPanels layout={panelLayout} sections={{
             ...commandPanels,
             atAGlance:<BusinessKpis model={model}/>,
