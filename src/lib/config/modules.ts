@@ -55,7 +55,7 @@ export const OPOSSUM_MODULES: readonly ModuleDefinition[] = [
     name: "Knowledge",
     code: "02",
     href: "/knowledge",
-    description: "Organize business knowledge, procedures and reference information.",
+    description: "Browse the woodworking industry foundation and manage shop procedures and reference information.",
     color: "#B49AFF",
     symbol: "KN",
     status: "Foundation",

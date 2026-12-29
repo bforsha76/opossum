@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import Link from "next/link";
+import { searchIndustryFoundation } from "@/lib/ai/industryFoundation";
 
 type Message = {
   id: string;
@@ -372,7 +373,7 @@ if (!controller.signal.aborted) {
     const assistantMessage: Message = {
       id: crypto.randomUUID(),
       role: "assistant",
-      content: generatePreviewResponse(text),
+      content: buildPreviewWithIndustryReferences(text),
     };
 
     setMessages((current) => [
@@ -1005,4 +1006,20 @@ if (!controller.signal.aborted) {
     </section>
   );
   return renderPanels ? renderPanels({moduleContext,liveBusinessOverview,operationalInsights,executiveSummary},commandInterface) : commandInterface;
+}
+
+function buildPreviewWithIndustryReferences(prompt: string): string {
+  const preview = generatePreviewResponse(prompt);
+  const matches = searchIndustryFoundation(prompt, { limit: 2 });
+
+  if (matches.length === 0) {
+    return preview;
+  }
+
+  const references = matches.map((entry) => {
+    const sourceNames = entry.sources.map((source) => source.publisher).join(", ");
+    return "• " + entry.title + (sourceNames ? " (" + sourceNames + ")" : "") + "\n  " + entry.summary;
+  });
+
+  return preview + "\n\nBUILT-IN INDUSTRY FOUNDATION MATCHES\n" + references.join("\n\n") + "\n\nThese are retrieved reference topics. The AI model is not connected, so this preview has not applied them to live business records.";
 }

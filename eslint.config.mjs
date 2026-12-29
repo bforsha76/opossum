@@ -6,7 +6,12 @@ const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
   {
-    files: ["scripts/**/*.cjs"],
+    files: [
+      "scripts/**/*.cjs",
+      "tests/integrations/open-pdf-studio-client.test.cjs",
+      "tests/integrations/open-pdf-studio-normalize.test.cjs",
+      "tests/integrations/open-pdf-studio-provenance.test.cjs",
+    ],
     rules: { "@typescript-eslint/no-require-imports": "off" },
   },
   // Override default ignores of eslint-config-next.

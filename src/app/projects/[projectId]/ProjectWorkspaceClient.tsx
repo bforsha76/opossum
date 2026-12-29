@@ -2,6 +2,7 @@
 
 import { ProjectEstimateAwards } from "@/components/EstimateAward";
 import DrawingRegister from "@/components/engineering/DrawingRegister";
+import ComponentRegister from "@/components/engineering/ComponentRegister";
 import ProjectTimeline from "@/components/projects/ProjectTimeline";
 import ProjectReadinessPanel from "@/components/projects/ProjectReadinessPanel";
 import ProjectMaterials from "@/components/projects/ProjectMaterials";
@@ -847,7 +848,12 @@ async function saveProjectSettings(
                       className="rounded-lg border border-[#355979] px-4 py-2 text-sm font-semibold text-[#93C5FD] hover:bg-[#1B3856]">
                       Open in Maker
                     </Link>
-                    {project.lifecycle_status === "active" && <DrawingRegister key={workspaceId + ":" + projectId} workspaceId={workspaceId} projectId={projectId} projectName={project.name} />}
+                    {project.lifecycle_status === "active" && (
+    <div className="flex flex-wrap items-center gap-2">
+        <DrawingRegister key={workspaceId + ":" + projectId} workspaceId={workspaceId} projectId={projectId} projectName={project.name} />
+        <ComponentRegister key={"component:" + workspaceId + ":" + projectId} workspaceId={workspaceId} projectId={projectId} projectName={project.name} />
+    </div>
+)}
                     <button type="button" onClick={() => setTab("Tasks")} className="rounded-lg bg-[#2563EB] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1D4ED8]">Manage Tasks &rarr;</button>
                   </div>
 

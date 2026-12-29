@@ -1,0 +1,120 @@
+"use strict";
+// Offline: transpile only these three modules, stub server-only, disallow all other imports.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const Module = require("node:module");
+const root = path.resolve(__dirname,"..");
+const ts = require(require.resolve("typescript",{paths:[root]}));
+const cache = new Map();
+function load(name) {
+  if (cache.has(name)) return cache.get(name).exports;
+  const file = path.join(root,"src/lib/engineering",name+".ts");
+  const output = ts.transpileModule(fs.readFileSync(file,"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2017},reportDiagnostics:true,fileName:file});
+  assert.equal(output.diagnostics.filter(d=>d.category===ts.DiagnosticCategory.Error).length,0);
+  const mod = new Module(file,module); cache.set(name,mod);
+  mod.require = spec => {
+    if (spec==="server-only") return {};
+    if (spec==="node:crypto") return require(spec);
+    if (["./importContract","./importCommand","./importQuery"].includes(spec)) return load(spec.slice(2));
+    throw Error("Unexpected dependency: "+spec);
+  };
+  mod._compile(output.outputText,file);
+  return mod.exports;
+}
+const {IMPORT_LIMITATIONS,IMPORT_PROVIDER,IMPORT_SOURCE_CONTRACT,IMPORT_NORMALIZED_SCHEMA,IMPORT_LIMITS,ImportError,importErrorBody} = load("importContract");
+const {readImportCommand,parseImportJson,importObservationKey} = load("importCommand");
+const {readImportQuery} = load("importQuery");
+let checks=0;
+function check(name,fn){try{fn();checks++;console.log("PASS: "+name);}catch(e){console.error("FAIL: "+name);throw e;}}
+function rejected(fn,status=400){assert.throws(fn,e=>e instanceof ImportError&&e.status===status&&e.message===importErrorBody(status).error);}
+const W="aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", P="bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", R="cccccccc-cccc-cccc-cccc-cccccccccccc", D="dddddddd-dddd-dddd-dddd-dddddddddddd", E="eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee";
+const H="a".repeat(64);
+const env={workspaceId:W,projectId:P,requestId:R};
+const length={kind:"length",sourceValue:2,sourceUnit:"ft",normalizedValue:609.6,normalizedUnit:"mm",precision:"display-rounded",displayDecimals:2};
+const area={kind:"area",sourceValue:2,sourceUnit:"ft²",normalizedValue:0.18580608,normalizedUnit:"m²",precision:"structured-number",displayDecimals:null};
+function identity(kind,id){return{kind,sourceId:id,observationKey:importObservationKey(kind,H,id),reportedEvidenceDigest:"b".repeat(64)};}
+const annotation={...identity("annotation","ann-1"),classification:"measurement-candidate",page:1,annotationType:"measureDistance",layerReference:null,quantity:length,issues:[]};
+const schedule={...identity("schedule","schedule-1"),classification:"schedule-observation",includedElementCount:1,totals:[{key:"area",status:"unlinked-observation",quantity:area,issue:null}],groups:[]};
+function capture(){return structuredClone({...env,kind:"capture",payload:{provider:IMPORT_PROVIDER,sourceContract:IMPORT_SOURCE_CONTRACT,normalizedSchema:IMPORT_NORMALIZED_SCHEMA,sourceFileSha256:H,byteLength:1234,pageCount:12,sourceLimitations:IMPORT_LIMITATIONS,reportedOverlapCount:0,observations:[annotation,schedule]}});}
+function associate(){return {...env,kind:"associate",payload:{documentId:D,drawingEventId:E,expectedAssociationNo:0,reason:"Match drawing hash"}};}
+function review(decision="start"){return {...env,kind:"review",payload:{batchId:D,expectedEventNo:0,decision,reason:"Engineering evidence review",expectedAssociationId:decision==="acknowledge"?E:null}};}
+function deny(name,mutate,status=400){check(name,()=>{const c=capture();mutate(c,c.payload,c.payload.observations[0],c.payload.observations[1]);rejected(()=>readImportCommand(c),status);});}
+check("Valid capture and immutable detached copy",()=>{const c=capture();const out=readImportCommand(c);assert.deepEqual(out,c);out.payload.observations[0].quantity.sourceValue=99;assert.equal(c.payload.observations[0].quantity.sourceValue,2);});
+check("Valid strict raw JSON",()=>assert.deepEqual(parseImportJson(JSON.stringify(capture())),capture()));
+check("Empty capture stays evidence only",()=>{const c=capture();c.payload.observations=[];assert.deepEqual(readImportCommand(c),c);});
+check("Valid association with UUID canonicalization",()=>{const c=associate();c.workspaceId=W.toUpperCase();c.payload.documentId=D.toUpperCase();assert.deepEqual(readImportCommand(c),associate());});
+for(const decision of ["start","acknowledge","reject","archive","restore"])check("Valid review "+decision,()=>assert.deepEqual(readImportCommand(review(decision)),review(decision)));
+check("No trimming of exact review reason",()=>{const c=review();c.payload.reason="  evidence  ";assert.deepEqual(readImportCommand(c),c);});
+deny("Client actor rejected",c=>c.actor=W);
+deny("Client session rejected",c=>c.sessionCheck=W);
+deny("Unknown command rejected",c=>c.kind="approve");
+deny("Missing envelope key",c=>delete c.requestId);
+deny("UUID suffix rejected",c=>c.workspaceId=W+"\n");
+deny("Raw PDF path rejected",(_c,p)=>p.filePath="C:/drawing.pdf");
+deny("Raw provider response rejected",(_c,p)=>p.raw={});
+deny("Unsupported provider",(_c,p)=>p.provider="bluebeam");
+deny("Unsupported schema",(_c,p)=>p.normalizedSchema="v2");
+deny("Unsupported source contract",(_c,p)=>p.sourceContract="v2");
+for(const k of Object.keys(IMPORT_LIMITATIONS))deny("Trust flag cannot change: "+k,(_c,p)=>p.sourceLimitations[k]=!p.sourceLimitations[k]);
+deny("Unknown trust field",(_c,p)=>p.sourceLimitations.verified=true);
+deny("Uppercase hash rejected",(_c,p)=>p.sourceFileSha256=H.toUpperCase());
+deny("Hash newline rejected",(_c,p)=>p.sourceFileSha256=H+"\n");
+deny("Zero file bytes",(_c,p)=>p.byteLength=0);
+deny("Oversized file",(_c,p)=>p.byteLength=536870913);
+deny("Fractional page count",(_c,p)=>p.pageCount=1.5);
+deny("Excessive overlap count",(_c,p)=>p.reportedOverlapCount=10001);
+deny("Page outside document",(_c,_p,a)=>a.page=13);
+deny("Raw markup text prohibited",(_c,_p,a)=>a.text="secret");
+deny("Malformed observation digest",(_c,_p,a)=>a.reportedEvidenceDigest="bad");
+deny("Mismatched observation key",(_c,_p,a)=>a.observationKey=H);
+deny("Duplicate same source identity",(_c,p,a)=>p.observations.push(structuredClone(a)));
+deny("Source ID UTF8 byte bound",(_c,_p,a)=>{a.sourceId="é".repeat(129);a.observationKey=importObservationKey("annotation",H,a.sourceId);});
+deny("Source ID unpaired surrogate",(_c,_p,a)=>a.sourceId="\ud800");
+deny("Control character in layer",(_c,_p,a)=>a.layerReference="test\u0000");
+deny("Length conversion mismatch",(_c,_p,a)=>a.quantity.normalizedValue=600);
+deny("Length unit invalid",(_c,_p,a)=>a.quantity.sourceUnit="toString");
+deny("Measurement source zero",(_c,_p,a)=>{a.quantity.sourceValue=0;a.quantity.normalizedValue=0;});
+deny("Measurement nonfinite",(_c,_p,a)=>a.quantity.sourceValue=Infinity);
+deny("Measurement outside bounded range",(_c,_p,a)=>a.quantity.sourceValue=1e16);
+deny("Measurement precision invalid",(_c,_p,a)=>a.quantity.precision="structured-number");
+deny("Decimal count too large",(_c,_p,a)=>a.quantity.displayDecimals=16);
+deny("Measurement candidate with issue",(_c,_p,a)=>a.issues=["UNKNOWN_SCALE"]);
+deny("Unresolved evidence requires reason",(_c,_p,a)=>{a.classification="unresolved-measurement";a.quantity=null;});
+deny("Unresolved evidence cannot supply quantity",(_c,_p,a)=>{a.classification="unresolved-measurement";a.issues=["UNKNOWN_SCALE"];});
+check("Unresolved measurement allowed",()=>{const c=capture(),a=c.payload.observations[0];a.classification="unresolved-measurement";a.quantity=null;a.issues=["UNKNOWN_SCALE"];readImportCommand(c);});
+deny("Count cannot supply physical quantity",(_c,_p,a)=>{a.annotationType="count";a.classification="unresolved-physical-count";a.issues=["COUNT_CONTRACT_UNVERIFIED"];});
+deny("Count must carry unverified flag",(_c,_p,a)=>{a.annotationType="count";a.classification="unresolved-physical-count";a.quantity=null;});
+check("Count remains unresolved",()=>{const c=capture(),a=c.payload.observations[0];a.annotationType="count";a.classification="unresolved-physical-count";a.issues=["COUNT_CONTRACT_UNVERIFIED"];a.quantity=null;readImportCommand(c);});
+check("Valid area candidate",()=>{const c=capture(),a=c.payload.observations[0];a.annotationType="measureArea";a.quantity=structuredClone(area);readImportCommand(c);});
+for(const [type,classification] of [["scheduleTable","presentation-only"],["textbox","review-markup"],["other","unclassified"]])check("Nonmeasurement "+type,()=>{const c=capture(),a=c.payload.observations[0];Object.assign(a,{annotationType:type,classification,quantity:null});readImportCommand(c);});
+deny("Schedule duplicate total",(_c,_p,_a,s)=>s.totals.push(structuredClone(s.totals[0])));
+deny("Schedule group label rejected",(_c,_p,_a,s)=>s.groups=[{includedElementCount:0,totals:[],label:"raw"}]);
+deny("Schedule group count limit",(_c,_p,_a,s)=>s.groups=Array.from({length:1001},()=>({includedElementCount:0,totals:[]})),413);
+deny("Schedule quantity must be structured",(_c,_p,_a,s)=>s.totals[0].quantity.precision="display-rounded");
+deny("Schedule unknown total issue",(_c,_p,_a,s)=>s.totals[0].issue="UNRESOLVED");
+check("Schedule zero is permitted",()=>{const c=capture(),q=c.payload.observations[1].totals[0].quantity;q.sourceValue=0;q.normalizedValue=0;readImportCommand(c);});
+check("Schedule unresolved and not applicable",()=>{const c=capture();c.payload.observations[1].totals=[{key:"area",status:"unresolved",quantity:null,issue:"UNKNOWN_SCALE"},{key:"length",status:"not-applicable",quantity:null,issue:null}];readImportCommand(c);});
+deny("Issue code newline rejected",(_c,_p,a)=>{a.quantity=null;a.classification="unresolved-measurement";a.issues=["UNKNOWN\n"];});
+deny("Observation collection bound",(_c,p)=>p.observations=Array(10101).fill(null),413);
+check("Cross-schedule group limit",()=>{const c=capture(),s=c.payload.observations[1];s.groups=Array.from({length:501},()=>({includedElementCount:0,totals:[]}));const second={...structuredClone(s),...identity("schedule","schedule-2")};c.payload.observations.push(second);rejected(()=>readImportCommand(c),413);});
+check("Reason UTF8 bound",()=>{const c=associate();c.payload.reason="é".repeat(251);rejected(()=>readImportCommand(c));});
+check("Association sequence bound",()=>{const c=associate();c.payload.expectedAssociationNo=2147483647;rejected(()=>readImportCommand(c));});
+check("Review rejects missing acknowledgement association",()=>{const c=review("acknowledge");c.payload.expectedAssociationId=null;rejected(()=>readImportCommand(c));});
+check("Review rejects association on reject",()=>{const c=review("reject");c.payload.expectedAssociationId=E;rejected(()=>readImportCommand(c));});
+check("Getter not executed",()=>{const c=capture();let called=false;Object.defineProperty(c.payload,"pageCount",{enumerable:true,get(){called=true;return 12;}});rejected(()=>readImportCommand(c));assert.equal(called,false);});
+check("Sparse array rejected",()=>{const c=capture();delete c.payload.observations[0];rejected(()=>readImportCommand(c));});
+for(const [name,raw,status] of [["duplicate key",'{"kind":"capture","kind":"review"}',400],["escaped duplicate",'{"kind":1,"ki\\u006ed":2}',400],["nested duplicate",'{"payload":{"a":1,"a":2}}',400],["trailing comma",'{"x":1,}',400],["trailing input",'{}{}',400],["invalid escape",'{"x":"\\q"}',400],["excess nesting","[".repeat(34)+"]".repeat(34),413],["body byte cap"," ".repeat(IMPORT_LIMITS.bodyBytes+1),413]])check("JSON "+name,()=>rejected(()=>parseImportJson(raw),status));
+check("Raw decimal underflow rejected",()=>rejected(()=>parseImportJson(JSON.stringify(capture()).replace('"sourceValue":2','"sourceValue":1e-400'))));
+check("Raw number overflow rejected",()=>rejected(()=>parseImportJson(JSON.stringify(capture()).replace('"sourceValue":2','"sourceValue":1e400'))));
+deny("Issue code unicode separator rejected",(_c,_p,a)=>{a.quantity=null;a.classification="unresolved-measurement";a.issues=["UNKNOWN\u2028"];});
+check("Cumulative payload size bound",()=>{const c=capture();const template=c.payload.observations[0];c.payload.observations=Array.from({length:5000},(_,i)=>{const sourceId="x".repeat(245)+String(i);return {...template,...identity("annotation",sourceId),layerReference:"y".repeat(256),quantity:null,classification:"unresolved-measurement",issues:Array(32).fill("X".repeat(64))};});rejected(()=>readImportCommand(c),413);});
+const query = extras=>new URLSearchParams({workspaceId:W,projectId:P,...extras});
+check("Default query list",()=>assert.deepEqual(readImportQuery(query({})),{workspaceId:W,projectId:P,mode:"list",state:"active",limit:25,cursor:null}));
+check("Microsecond cursor retained",()=>{const t="2026-12-26T06:17:14.123456Z";assert.deepEqual(readImportQuery(query({state:"all",beforeCapturedAt:t,beforeBatchId:D,limit:"50"})).cursor,{beforeCapturedAt:t,beforeBatchId:D});});
+for(const [mode,extras] of [["detail",{batchId:D}],["observations",{batchId:D,afterObservationId:E}],["observation",{batchId:D,observationId:E}],["reviewHistory",{batchId:D,beforeEventNo:"2"}],["associationHistory",{batchId:D,beforeAssociationNo:"2"}],["receipt",{requestId:R}]])check("Valid query "+mode,()=>assert.equal(readImportQuery(query({mode,...extras})).mode,mode));
+for(const [name,extras] of [["query unknown parameter",{actor:W}],["query missing batch",{mode:"detail"}],["query mode injection",{mode:"__proto__"}],["query limit upper",{limit:"51"}],["query limit zero",{limit:"0"}],["query limit decimal",{limit:"1.0"}],["query limit newline",{limit:"1\n"}],["query incomplete cursor",{beforeBatchId:D}],["query impossible date",{beforeBatchId:D,beforeCapturedAt:"2026-02-30T00:00:00.123456Z"}],["query millisecond-only cursor",{beforeBatchId:D,beforeCapturedAt:"2026-12-26T00:00:00.123Z"}],["query irrelevant parameter",{mode:"receipt",requestId:R,batchId:D}],["query bad state",{state:"approved"}]])check(name,()=>rejected(()=>readImportQuery(query(extras))));
+check("Duplicate query parameter",()=>{const q=query({});q.append("workspaceId",W);rejected(()=>readImportQuery(q));});
+check("Query size cap",()=>rejected(()=>readImportQuery(query({unknown:"x".repeat(4097)})),413));
+for(const status of [400,401,403,404,409,413,415,500,503])check("Fixed safe error "+status,()=>{assert.deepEqual(importErrorBody(status),{error:new ImportError(status).message});});
+console.log("PASS: "+checks+" offline engineering import contract checks.");

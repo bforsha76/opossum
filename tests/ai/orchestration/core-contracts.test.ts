@@ -1,0 +1,43 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { AI_RUN_STATES } from "../../../src/lib/ai/orchestration/contracts/core";
+import {
+  AiContractError, parseAiRequest, parseAiPrincipal, parseAiContextEnvelope,
+  parseAiProviderDescriptor, parseAiModelDescriptor, parseAiTokenUsage, parseAiJson,
+  parseAiActionProposal, parseAiApprovalDecision, approvalMetadataMatches,
+  canTransitionAiRun, assertAiRunTransition, parseAiRunState
+} from "../../../src/lib/ai/orchestration/contracts/validation";
+const W="12345678-1234-1234-1234-123456789abc";
+const X="22345678-1234-1234-1234-123456789abc";
+const U="32345678-1234-1234-1234-123456789abc";
+const T="2026-12-28T12:00:00.000Z", L="2026-12-28T13:00:00.000Z";
+const request={version:1,requestId:U,task:"advisory_question",mode:"advisor",input:"Summarize authorized records."};
+const principal={kind:"user",workspaceId:W,userId:U,role:"member"};
+const source={scope:"workspace",workspaceId:W,kind:"knowledge_record",sourceId:"fixture-1",sensitivity:"workspace_private",retrievedAt:T};
+const context={version:1,workspaceId:W,retrievedAt:T,completeness:"partial",selection:"Synthetic test",sources:[source]};
+const provider={providerId:"fake",configuration:"disabled",capabilities:["text"],modelIds:["fake-v1"]};
+const model={providerId:"fake",modelId:"fake-v1",availability:"disabled",capabilities:["text"],contextTokenLimit:1000,outputTokenLimit:100,price:{state:"unknown"}};
+const proposal={version:1,proposalId:X,runId:U,workspaceId:W,proposer:principal,toolId:"fixture.read",toolVersion:"1",arguments:{record:"synthetic"},targets:[{recordId:U,expectedVersion:"1"}],fingerprint:"a".repeat(64),policyVersion:"p1",expiresAt:L,impactSummary:"Synthetic proposal; not executable."};
+const approval={proposalId:X,workspaceId:W,fingerprint:proposal.fingerprint,actorUserId:U,policyVersion:"p1",decision:"approved",decidedAt:T,expiresAt:L};
+const rejects=(fn:()=>unknown)=>assert.throws(fn,AiContractError);
+test("request round trip and UUID normalization",()=>{assert.deepEqual(parseAiRequest({...request,requestId:U.toUpperCase()}),request);});
+test("request rejects authority and identity spoofing",()=>{for(const k of ["workspaceId","userId","role","authority","principal","providerId"]) rejects(()=>parseAiRequest({...request,[k]:"spoof"}));});
+test("request rejects version, IDs, unknown task/mode and invalid strings",()=>{for(const change of [{version:2},{requestId:"bad"},{requestId:"00000000-0000-0000-0000-000000000000"},{task:"execute"},{mode:"operator"},{input:" "},{input:"a".repeat(16001)},{input:"a\u0000b"}]) rejects(()=>parseAiRequest({...request,...change}));});
+test("draft mode must correspond to draft task",()=>{rejects(()=>parseAiRequest({...request,mode:"draft"}));assert.equal(parseAiRequest({...request,mode:"draft",task:"draft_action_proposal"}).mode,"draft");});
+test("reject non-plain object and accessor",()=>{rejects(()=>parseAiRequest(Object.create(request)));const a={...request};Object.defineProperty(a,"input",{get(){throw new Error("must not read");},enumerable:true});rejects(()=>parseAiRequest(a));});
+test("principal shape is strictly discriminated",()=>{assert.deepEqual(parseAiPrincipal(principal),principal);rejects(()=>parseAiPrincipal({...principal,role:"root"}));rejects(()=>parseAiPrincipal({...principal,delegationId:X}));assert.equal(parseAiPrincipal({kind:"service",workspaceId:W,serviceId:"fixture",delegationId:X}).kind,"service");});
+test("context retains explicit partial completeness",()=>{assert.deepEqual(parseAiContextEnvelope(context,W),context);});
+test("context denies wrong envelope or source workspace",()=>{rejects(()=>parseAiContextEnvelope(context,X));rejects(()=>parseAiContextEnvelope({...context,sources:[{...source,workspaceId:X}]},W));});
+test("shared source cannot carry private content classification or workspace",()=>{const s={scope:"shared",kind:"industry_reference",sourceId:"reference",sensitivity:"public",retrievedAt:T};assert.equal(parseAiContextEnvelope({...context,sources:[s]},W).sources[0].scope,"shared");rejects(()=>parseAiContextEnvelope({...context,sources:[{...s,workspaceId:W}]},W));rejects(()=>parseAiContextEnvelope({...context,sources:[{...s,sensitivity:"restricted"}]},W));});
+test("context rejects duplicate, oversized or malformed source data",()=>{rejects(()=>parseAiContextEnvelope({...context,sources:[source,source]},W));rejects(()=>parseAiContextEnvelope({...context,sources:Array(101).fill(source)},W));rejects(()=>parseAiContextEnvelope({...context,retrievedAt:"2026-02-30T12:00:00.000Z"},W));rejects(()=>parseAiContextEnvelope({...context,sources:[{...source,sensitivity:"secret"}]},W));});
+test("provider shape does not accept credentials or duplicate capabilities",()=>{assert.deepEqual(parseAiProviderDescriptor(provider),provider);rejects(()=>parseAiProviderDescriptor({...provider,apiKey:"fake"}));rejects(()=>parseAiProviderDescriptor({...provider,capabilities:["text","text"]}));});
+test("model metadata supports unknown and versioned pricing",()=>{assert.deepEqual(parseAiModelDescriptor(model),model);const p={state:"verified",currency:"USD",priceVersion:"test-v1",inputMicrounitsPerMillionTokens:1000,outputMicrounitsPerMillionTokens:2000};assert.deepEqual(parseAiModelDescriptor({...model,price:p}).price,p);});
+test("model rejects invalid limits, capabilities and price",()=>{for(const c of [{outputTokenLimit:1001},{contextTokenLimit:NaN},{capabilities:["arbitrary_sql"]},{price:{state:"unknown",currency:"USD"}},{price:{state:"verified",currency:"USD",priceVersion:"v1",inputMicrounitsPerMillionTokens:-1,outputMicrounitsPerMillionTokens:1}}]) rejects(()=>parseAiModelDescriptor({...model,...c}));});
+test("unknown token usage never substitutes zero",()=>{assert.deepEqual(parseAiTokenUsage({state:"unknown"}),{state:"unknown"});rejects(()=>parseAiTokenUsage({state:"unknown",inputTokens:0,outputTokens:0}));assert.equal(parseAiTokenUsage({state:"reported",inputTokens:0,outputTokens:0}).state,"reported");rejects(()=>parseAiTokenUsage({state:"estimated",inputTokens:1.5,outputTokens:0}));});
+test("JSON argument copy is bounded and rejects dangerous keys and recursion",()=>{const obj={items:[1,true,null,"test"]};assert.deepEqual(parseAiJson(obj),obj);assert.notEqual(parseAiJson(obj),obj);rejects(()=>parseAiJson(JSON.parse('{"__proto__":{}}')));const cyclic:Record<string,unknown>={};cyclic.x=cyclic;rejects(()=>parseAiJson(cyclic));rejects(()=>parseAiJson(Array(101).fill(1)));rejects(()=>parseAiJson(Infinity));});
+test("JSON arguments reject sparse arrays and accessors",()=>{rejects(()=>parseAiJson(Array(2)));const a=[1];Object.defineProperty(a,"0",{get(){throw new Error("must not read");},enumerable:true});rejects(()=>parseAiJson(a));});
+test("proposal validates metadata but cannot execute",()=>{assert.deepEqual(parseAiActionProposal(proposal,W),proposal);rejects(()=>parseAiActionProposal(proposal,X));rejects(()=>parseAiActionProposal({...proposal,proposer:{...principal,workspaceId:X}},W));rejects(()=>parseAiActionProposal({...proposal,fingerprint:"fake"},W));rejects(()=>parseAiActionProposal({...proposal,targets:[...proposal.targets,...proposal.targets]},W));});
+test("approval validates binding fields and time ordering",()=>{assert.deepEqual(parseAiApprovalDecision(approval,W),approval);rejects(()=>parseAiApprovalDecision(approval,X));rejects(()=>parseAiApprovalDecision({...approval,expiresAt:T},W));rejects(()=>parseAiApprovalDecision({...approval,decision:"maybe"},W));});
+test("approval metadata matching rejects expiry, denial, changed policy, fingerprint and scope",()=>{const p=parseAiActionProposal(proposal,W), a=parseAiApprovalDecision(approval,W);assert.equal(approvalMetadataMatches(p,a,T),true);assert.equal(approvalMetadataMatches(p,a,L),false);for(const c of [{decision:"denied" as const},{workspaceId:X},{policyVersion:"p2"},{fingerprint:"b".repeat(64)},{proposalId:W}]) assert.equal(approvalMetadataMatches(p,{...a,...c},T),false);});
+test("valid run state flow and transition assertions",()=>{for(const [a,b] of [["accepted","planning"],["planning","awaiting_model"],["awaiting_model","validating"],["validating","completed"],["validating","awaiting_approval"],["awaiting_approval","executing"],["executing","reconciliation_required"],["reconciliation_required","completed"]]) assertAiRunTransition(a,b);});
+test("terminal states, unknown states and shortcuts are rejected",()=>{for(const terminal of ["completed","failed","denied","cancelled","expired"]) for(const next of AI_RUN_STATES) assert.equal(canTransitionAiRun(terminal,next),false);rejects(()=>parseAiRunState("unknown"));rejects(()=>assertAiRunTransition("accepted","executing"));rejects(()=>assertAiRunTransition("executing","cancelled"));});

@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/OpossumForms";
 
 import { getModuleDefinition } from "@/lib/config/modules";
+import IndustryFoundation from "./IndustryFoundation";
 
 
 type KnowledgeRecord = {
@@ -1230,6 +1231,8 @@ const sortedRecords = [...filteredRecords].sort((a, b) => {
           Record creation and editing require owner or administrator access.
         </InlineAlert>
       )}
+      <IndustryFoundation />
+
   <div className="rounded-2xl border border-[#284663] bg-[#10263E] p-6">
     <div className="flex flex-wrap items-center justify-between gap-4">
       <h2 className="text-lg font-semibold text-[#E8F2FF]">
