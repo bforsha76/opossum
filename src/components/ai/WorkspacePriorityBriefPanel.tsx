@@ -1,5 +1,6 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
+import WorkspacePriorityRuntimePanel from "./WorkspacePriorityRuntimePanel";
 import {readPriorityBrief,localModelInput,recommendationLabels} from "@/lib/ai/orchestration/workflows/priorityBrief";
 import type {PriorityBrief} from "@/lib/ai/orchestration/workflows/priorityBrief";
 
@@ -38,5 +39,6 @@ export default function WorkspacePriorityBriefPanel({workspaceId}:{workspaceId:s
       <ul className="list-disc space-y-1 pl-5 text-xs leading-5 text-[#DCEAF5]">{brief.recommendations.map(code=><li key={code}>{recommendationLabels[code]}</li>)}</ul>
       <p className="text-xs text-[#91ACC5]">Local-model input prepared from aggregate counts only. AI execution and business actions remain disabled.</p>
     </div>}
+    {process.env.NEXT_PUBLIC_OPOSSUM_AI_PRIORITY_RUNTIME_UI==="1"&&<WorkspacePriorityRuntimePanel key={workspaceId} />}
   </section>;
 }
