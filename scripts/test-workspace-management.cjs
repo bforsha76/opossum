@@ -11,17 +11,20 @@ process.env.APP_URL=origin;
 async function run(){
   const url=new URL(process.env.DATABASE_URL||"");
   if(!["postgres:","postgresql:"].includes(url.protocol)||!["localhost","127.0.0.1"].includes(url.hostname)||
-    url.port!=="5432"||url.search||url.hash||!["/opossum_dev","/opossum_dev_migration_test"].includes(url.pathname))
+    (url.port||"5432")!=="5432"||decodeURIComponent(url.username)!=="opossum_dev_user"||url.search||url.hash||!["/opossum_dev","/opossum_dev_migration_test"].includes(url.pathname))
     throw Error("Safety check: expected a local development PostgreSQL URL on port 5432.");
   url.pathname="/opossum_dev_migration_test";
   const pool=new Pool({connectionString:url.toString(),max:1});
   const client=await pool.connect();
   let begun=false;
   try{
-    const {rows:[db]}=await client.query("SELECT current_database() AS name,inet_server_addr()::text AS host,inet_server_port() AS port");
+    const {rows:[db]}=await client.query("SELECT current_database() AS name,inet_server_addr()::text AS host,inet_server_port() AS port,current_user AS role,(SELECT oid::text FROM pg_database WHERE datname=current_database()) AS oid");
     assert.equal(db.name,"opossum_dev_migration_test");
     assert.ok(["127.0.0.1","::1"].includes(db.host.split("/")[0]));
     assert.equal(Number(db.port),5432);
+    assert.equal(db.role,"opossum_dev_user");assert.equal(db.oid,"17147");
+    const history=(await client.query("SELECT count(*)::int n,max(version) tip FROM public.schema_migrations")).rows[0];
+    assert.deepEqual(history,{n:86,tip:"088"});
     await client.query("BEGIN");begun=true;
     const cache=new Map();
     let jar=new Map();
@@ -85,6 +88,9 @@ async function run(){
     assert.equal(database.initialized,2);
     assert.equal((await client.query("SELECT count(*)::int AS total FROM public.projects WHERE workspace_id=ANY($1::uuid[])",[[a,b]])).rows[0].total,0);
     assert.equal((await call(owner,"GET",null,200)).current.id,b);
+    assert.equal((await call(owner,"GET",null,200)).selectionBound,true);
+    await call(owner,"POST",{action:"bindCurrent",userId:owner.id,workspaceId:a},409);
+    assert.equal(owner.jar.get("opossum_active_workspace"),owner.session.sessionId+"."+b);
     assert.equal((await call(owner,"GET",null,200)).workspaces.length,2);
     assert.equal(await access.getWorkspaceAccess(owner.id,a),null);
     assert.equal((await access.getWorkspaceAccess(owner.id,b)).workspaceId,b);
@@ -100,6 +106,20 @@ async function run(){
     await call(member,"POST",{action:"select",workspaceId:a},403);
     const m=await call(member,"GET",null,200);
     assert.equal(m.current.id,b);assert.equal(m.current.role,"manager");assert.deepEqual(m.members,[]);
+    assert.equal(m.selectionBound,false);
+    assert.equal(member.jar.has("opossum_active_workspace"),false);
+    const bind={action:"bindCurrent",userId:member.id,workspaceId:b};
+    await call(null,"POST",bind,401);
+    await call(member,"POST",bind,403,"https://example.invalid");
+    await call(member,"POST",{...bind,userId:owner.id},409);
+    await call(member,"POST",{...bind,workspaceId:a},409);
+    await call(member,"POST",{...bind,workspaceId:"invalid"},400);
+    assert.equal(member.jar.has("opossum_active_workspace"),false);
+    await call(member,"POST",bind,200);
+    assert.equal(member.jar.get("opossum_active_workspace"),member.session.sessionId+"."+b);
+    assert.equal((await call(member,"GET",null,200)).selectionBound,true);
+    await call(member,"POST",bind,200);
+    assert.equal(member.jar.get("opossum_active_workspace"),member.session.sessionId+"."+b);
     await tx.requireTransactionAccess(client,{workspaceId:b,userId:member.id,sessionId:member.session.sessionId,allowedRoles:["manager"]});
     await call(owner,"POST",{action:"select",workspaceId:a},200);
     assert.equal((await resolveCurrentWorkspace()).access.workspaceId,a);
@@ -107,19 +127,28 @@ async function run(){
     // A preference belonging to another session cannot be inherited.
     const old=owner.jar.get("opossum_active_workspace");
     member.jar.set("opossum_active_workspace",old);
-    assert.equal((await call(member,"GET",null,200)).current.id,b);
+    const stale=await call(member,"GET",null,200);
+    assert.equal(stale.current.id,b);assert.equal(stale.selectionBound,false);
+    assert.equal(member.jar.get("opossum_active_workspace"),old);
+    await call(member,"POST",bind,200);
+    assert.equal(member.jar.get("opossum_active_workspace"),member.session.sessionId+"."+b);
     assert.notEqual(workspaceStorageKey("bench",a,owner.id),workspaceStorageKey("bench",b,owner.id));
     assert.notEqual(workspaceStorageKey("bench",b,owner.id),workspaceStorageKey("bench",b,member.id));
     // Tampering with the preference cannot grant an unauthorized workspace.
     outsider.jar.set("opossum_active_workspace",outsider.session.sessionId+"."+b);
-    assert.equal((await call(outsider,"GET",null,200)).current,null);
+    const rejected=await call(outsider,"GET",null,200);
+    assert.equal(rejected.current,null);assert.equal(rejected.selectionBound,false);
+    await call(outsider,"POST",{action:"bindCurrent",userId:outsider.id,workspaceId:b},403);
     assert.equal(await access.getWorkspaceAccess(outsider.id,b),null);
     await assert.rejects(()=>tx.requireTransactionAccess(client,{workspaceId:b,userId:outsider.id,sessionId:outsider.session.sessionId,allowedRoles:["owner"]}),e=>e.status===403);
     await call(owner,"GET",null,200);
     const audit=(await client.query("SELECT count(*)::int AS n FROM public.opossum_audit_log WHERE workspace_id=ANY($1::uuid[]) AND action IN ('workspace.created','workspace.member_added')",[[a,b]])).rows[0];
     assert.equal(audit.n,3);
     await client.query("SET CONSTRAINTS ALL IMMEDIATE");
+    await client.query("UPDATE public.user_sessions SET revoked_at=clock_timestamp() WHERE id=$1",[member.session.sessionId]);
+    await call(member,"POST",bind,401);
     console.log("PASS: creation, initialization, switching, authorization, stale workspace transaction rejection, member addition, audit and browser storage scope.");
+    console.log("AIO15B_WORKSPACE_BINDING_DATABASE_REGRESSION_PASS");
   } finally {
     if(begun){await client.query("ROLLBACK");console.log("Rehearsal rolled back; no test data retained.");}
     client.release();await pool.end();

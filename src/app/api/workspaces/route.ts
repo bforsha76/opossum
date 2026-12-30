@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { withTransaction } from "@/lib/database";
 import { assertTransactionSession, requireTransactionAccess, TransactionAccessError } from "@/lib/authorization/transactionAccess";
 import { getWorkspaceAccess, type WorkspaceRole } from "@/lib/authorization/workspaceAccess";
-import { selectedWorkspaceId, setWorkspaceSelection, workspaceIdPattern } from "@/lib/authorization/workspaceSelection";
+import { boundWorkspaceId, selectedWorkspaceId, setWorkspaceSelection, workspaceIdPattern } from "@/lib/authorization/workspaceSelection";
 import { hasConfiguredRequestOrigin } from "@/lib/localRequestOrigin";
 
 const roles = ["admin", "manager", "member", "viewer"] as const;
@@ -51,7 +51,8 @@ export async function GET() {
           AND own.status='active' AND w.status='active' AND actor.status='active'
       ) ORDER BY u.display_name,wm.id
     `,[current.id,userId])).rows : [];
-    return json({userId,workspaces:list.rows,current,members});
+    const selectionBound = current !== null && await boundWorkspaceId(session.id) === current.id;
+    return json({userId,workspaces:list.rows,current,members,selectionBound});
   } catch(e) { return failure(e); }
 }
 
@@ -69,6 +70,25 @@ export async function POST(req: NextRequest) {
     if(!body || typeof body!=="object" || Array.isArray(body)) throw new WorkspaceError("Invalid request.");
     const session = await authenticated();
     const userId=session.user.id;
+
+    if(body.action==="bindCurrent") {
+      // Authenticate and validate origin before binding. The client can confirm
+      // only the server-selected current workspace, never substitute another.
+      const id=body.workspaceId, expectedUser=body.userId;
+      if(typeof id!=="string" || !workspaceIdPattern.test(id) ||
+        typeof expectedUser!=="string" || !workspaceIdPattern.test(expectedUser))
+        throw new WorkspaceError("Invalid workspace binding.");
+      if(expectedUser.toLowerCase()!==userId.toLowerCase())
+        throw new WorkspaceError("Account changed. Refresh your workspaces.",409);
+      const current=await selectedWorkspaceId(userId,session.id);
+      if(current!==id.toLowerCase())
+        throw new WorkspaceError("Workspace changed. Refresh your workspaces.",409);
+      const access=await getWorkspaceAccess(userId,id.toLowerCase());
+      if(!access) throw new WorkspaceError("Workspace access denied.",403);
+      if(await boundWorkspaceId(session.id)!==access.workspaceId)
+        await setWorkspaceSelection(session.id,access.workspaceId);
+      return json({workspaceId:access.workspaceId});
+    }
 
     if(body.action==="select") {
       const id=body.workspaceId;

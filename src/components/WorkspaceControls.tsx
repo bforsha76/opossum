@@ -4,20 +4,12 @@ import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { usePathname } from "next/navigation";
 
-type Workspace = {id:string; name:string; role:string};
-export type WorkspaceInfo = {
-  userId:string; workspaces:Workspace[]; current:Workspace|null;
-  members:{displayName:string;role:string;status:string}[];
-};
-const signal="opossum-workspace-context-changed-v1";
+import { readWorkspaceInfo, workspaceAction } from "@/lib/authorization/workspaceClient";
+import type { WorkspaceInfo } from "@/lib/authorization/workspaceClient";
+export { readWorkspaceInfo };
+export type { WorkspaceInfo };
 
-export async function readWorkspaceInfo(signal?: AbortSignal): Promise<WorkspaceInfo|null> {
-  const response=await fetch("/api/workspaces",{cache:"no-store",signal});
-  if(response.status===401)return null;
-  const data=await response.json();
-  if(!response.ok || !Array.isArray(data.workspaces))throw Error(data.error||"Workspace unavailable.");
-  return data;
-}
+const signal="opossum-workspace-context-changed-v1";
 
 function useWorkspaceInfo() {
   const path=usePathname();
@@ -32,12 +24,6 @@ function useWorkspaceInfo() {
     return ()=>ctrl.abort();
   },[path,revision]);
   return {data,error,refresh:()=>setRevision(n=>n+1)};
-}
-async function action(body:object) {
-  const res=await fetch("/api/workspaces",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
-  const data=await res.json();
-  if(!res.ok)throw Error(data.error||"Workspace operation failed.");
-  return data;
 }
 function navigateAfterSelection() {
   // Notify other same-origin tabs. This is a UI convenience, not authorization.
@@ -64,10 +50,10 @@ export function WorkspaceSwitcher({collapsed}:{collapsed:boolean}) {
     return ()=>window.removeEventListener("storage",listener);
   },[]);
   async function select(id:string) {
-    if(!id||id===data?.current?.id)return;
-    if(!window.confirm("Switch workspace? Save your work in ALL OPSM tabs first. Open tabs will return to CORE."))return;
+    if(!id||(id===data?.current?.id&&data?.selectionBound))return;
+    if(!window.confirm("Confirm workspace selection? Save your work in ALL OPSM tabs first. Open tabs will return to CORE."))return;
     setBusy(true);setProblem("");
-    try{await action({action:"select",workspaceId:id});navigateAfterSelection();}
+    try{await workspaceAction({action:"select",workspaceId:id});navigateAfterSelection();}
     catch(e){setProblem(e instanceof Error?e.message:"Switch failed.");setBusy(false);}
   }
   if(data===null)return null;
@@ -80,6 +66,7 @@ export function WorkspaceSwitcher({collapsed}:{collapsed:boolean}) {
       {data.workspaces.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}
     </select>
     {data.current&&<p className="text-xs text-[#A9C3D9]">Role: {data.current.role}</p>}
+    {data.current&&!data.selectionBound&&<button type="button" className={button} disabled={busy} onClick={()=>void select(data.current!.id)}>Confirm active workspace</button>}
     {problem&&<p role="alert" className="text-xs text-rose-200">{problem}</p>}
   </div>;
 }
@@ -95,14 +82,14 @@ export function WorkspaceManagement() {
     e.preventDefault();
     if(!window.confirm("Create a new empty business workspace and switch to it? Save any work in other tabs first."))return;
     setBusy(true);setNotice("");
-    try{await action({action:"create",name});navigateAfterSelection();}
+    try{await workspaceAction({action:"create",name});navigateAfterSelection();}
     catch(e){setNotice(e instanceof Error?e.message:"Creation failed.");setBusy(false);}
   }
   async function add(e:FormEvent) {
     e.preventDefault();
     if(!data?.current || !window.confirm(`Grant ${email} the ${role} role in ${data.current.name}?`))return;
     setBusy(true);setNotice("");
-    try{await action({action:"addMember",workspaceId:data.current.id,email,role});
+    try{await workspaceAction({action:"addMember",workspaceId:data.current.id,email,role});
       setEmail("");setNotice("Member added. They can sign in and select this workspace.");refresh();
     }catch(e){setNotice(e instanceof Error?e.message:"Could not add member.");}
     finally{setBusy(false);}
