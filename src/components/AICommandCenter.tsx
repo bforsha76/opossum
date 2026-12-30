@@ -6,6 +6,7 @@ import Link from "next/link";
 import { searchIndustryFoundation } from "@/lib/ai/industryFoundation";
 import CommandCenterEvidencePanel from "@/components/ai/CommandCenterEvidencePanel";
 import OperationalReadinessPanel from "@/components/ai/OperationalReadinessPanel";
+import WorkspacePriorityBriefPanel from "@/components/ai/WorkspacePriorityBriefPanel";
 
 type Message = {
   id: string;
@@ -996,6 +997,7 @@ if (!controller.signal.aborted) {
         </div>
 
 {previewEnabled && <CommandCenterEvidencePanel workspaceId={workspaceId} privateAllowed={privateAllowed} />}
+<WorkspacePriorityBriefPanel key={"priority-brief:"+workspaceId} workspaceId={workspaceId} />
 <OperationalReadinessPanel key={workspaceId} workspaceId={workspaceId} />
 
 {/* FOOTER */}
