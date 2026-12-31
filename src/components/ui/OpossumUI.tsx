@@ -10,7 +10,7 @@ import type {
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { supplyChainSectionForPath, topLevelModuleForPath } from "@/lib/config/modules";
+import { moduleShortcut, supplyChainSectionForPath, navigationModuleForPath } from "@/lib/config/modules";
 
 import type {
   ModuleDefinition,
@@ -132,7 +132,7 @@ export function ModuleHeader({
             <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-[#8DAFCB]">
               {module.key === "inventory" || module.key === "suppliers" ? (
                 <>OPSM / <Link href="/supply-chain" className="hover:underline">Supply Chain</Link></>
-              ) : <>OPSM / MODULE {module.code}</>}
+              ) : <>OPSM / MODULE {String(moduleShortcut(module)).padStart(2, "0")}</>}
             </p>
 
             <h1 className="mt-2 text-3xl font-semibold tracking-tight text-white">
@@ -340,7 +340,7 @@ export function useModuleAccent(): string {
 
   const pathname = usePathname() ?? "/";
 
-  const activeModule = supplyChainSectionForPath(pathname) ?? topLevelModuleForPath(pathname);
+  const activeModule = supplyChainSectionForPath(pathname) ?? navigationModuleForPath(pathname);
 
   return activeModule?.color ?? "#D88748";
 

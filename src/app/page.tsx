@@ -5,7 +5,6 @@ import { Suspense } from "react";
 import CoreDashboard from "@/components/CoreDashboard";
 import { requireCurrentWorkspace } from "@/lib/authorization/currentWorkspace";
 import { db } from "@/lib/db";
-import { commandCenterPreviewEnabled } from "@/lib/ai/orchestration/commandCenter/gate";
 
 async function getWorkspaceLogoUrl(workspaceId: string) {
   // Workspace IDs are used as filenames for deployment-provided logos.
@@ -35,7 +34,6 @@ async function ProtectedDashboard() {
       workspaceId={workspaceId}
       workspaceName={business.rows[0]?.name ?? "Workspace"}
       logoUrl={logoUrl}
-      commandCenterPreview={commandCenterPreviewEnabled(process.env)}
     />
   );
 }

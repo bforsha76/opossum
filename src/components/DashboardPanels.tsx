@@ -7,39 +7,44 @@ const panelLabels = {
   actionCenter: "Action Center",
   quickActions: "Quick Actions",
   projectPortfolio: "Project Portfolio",
+  projectGantt: "Live Project Gantt Chart",
   businessCalendar: "Business Calendar",
   recentActivity: "Recent Activity",
-  aiCommand: "AI Command Center",
+  aiCommand: "Intelligence Quick Access",
   moduleLauncher: "Business Modules",
-  moduleContext: "Module Context",
-  liveBusinessOverview: "Live Business Overview",
-  operationalInsights: "Operational Insights",
-  executiveSummary: "Executive Operational Summary",
   systemStatus: "System Status",
 };
 
 type PanelId = keyof typeof panelLabels;
-type PanelPreference = { id: PanelId; visible: boolean };
+type PanelPreference = { id: PanelId; visible: boolean; showModuleText?: boolean };
 
 const defaults: PanelPreference[] = (Object.keys(panelLabels) as PanelId[]).map(id => ({
   id,
-  visible: true,
+  visible: id !== "projectGantt",
 }));
 
 function readPreferences(key: string): PanelPreference[] {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(key) ?? "null");
     if (!Array.isArray(saved)) return defaults;
+    const oldDefaults = ["moduleContext","liveBusinessOverview","atAGlance","operationalInsights","executiveSummary","systemStatus","recentActivity"];
+    if (saved.length === oldDefaults.length && saved.every((p, i) => p?.id === oldDefaults[i] && p.visible === true)) return defaults;
 
     const preferences: PanelPreference[] = [];
+    // The four AI panels now live in Intelligence. Retain the remaining
+    // saved IDs, order, visibility and module text preference.
     for (const item of saved) {
       const panel = defaults.find(({ id }) => id === item?.id);
       if (panel && typeof item.visible === "boolean" && !preferences.some(({ id }) => id === panel.id)) {
-        preferences.push({ id: panel.id, visible: item.visible });
+        preferences.push({
+          id: panel.id,
+          visible: item.visible,
+          ...(panel.id === "moduleLauncher" && typeof item.showModuleText === "boolean"
+            ? { showModuleText: item.showModuleText }
+            : {}),
+        });
       }
     }
-    const oldDefaults = ["moduleContext","liveBusinessOverview","atAGlance","operationalInsights","executiveSummary","systemStatus","recentActivity"];
-    if (preferences.length === oldDefaults.length && preferences.every((p, i) => p.id === oldDefaults[i] && p.visible)) return defaults;
     const missing = defaults.filter(panel => !preferences.some(({ id }) => id === panel.id));
     // Put new operational panels first on upgrade, while preserving relative
     // order and visibility of all existing saved panels.
@@ -87,7 +92,9 @@ export function useDashboardPanels(workspaceId: string, userId: string) {
     }
   }
 
-  return { preferences, ready, save, show };
+  // Missing preference on older saved layouts means the original labeled cards.
+  const showModuleText = preferences.find(panel => panel.id === "moduleLauncher")?.showModuleText !== false;
+  return { preferences, ready, save, show, showModuleText };
 }
 
 const buttonClass = "rounded-lg border border-[#416D91] px-3 py-2 text-sm text-[#E8F2FF] hover:bg-[#173B5B] disabled:opacity-40";
@@ -99,17 +106,29 @@ export default function DashboardPanels({
   layout: ReturnType<typeof useDashboardPanels>;
   sections: Record<PanelId, ReactNode>;
 }) {
+  const visible = layout.preferences.filter(panel => panel.visible);
+  const compactLauncher = !layout.showModuleText && visible.some(panel => panel.id === "moduleLauncher");
+
   return (
-    <div className="space-y-6 bg-[#071525]">
-      {layout.preferences.filter(panel => panel.visible).map(panel => (
-        <Fragment key={panel.id}>{sections[panel.id]}</Fragment>
-      ))}
+    <div className={compactLauncher ? "core-dashboard-compact-shell bg-[#071525]" : "bg-[#071525]"}>
+      <div className={compactLauncher ? "core-dashboard-compact-layout" : ""}>
+        {compactLauncher && (
+          <div key="module-rail" className="core-dashboard-module-rail">
+            {sections.moduleLauncher}
+          </div>
+        )}
+        <div key="dashboard-panels" className="core-dashboard-panel-stack min-w-0 space-y-6">
+          {visible
+            .filter(panel => !compactLauncher || panel.id !== "moduleLauncher")
+            .map(panel => <Fragment key={panel.id}>{sections[panel.id]}</Fragment>)}
+        </div>
+      </div>
     </div>
   );
 }
 
 export function DashboardCustomization({ workspaceId, userId }: { workspaceId: string; userId: string }) {
-  const { preferences, ready, save } = useDashboardPanels(workspaceId, userId);
+  const { preferences, ready, save, showModuleText } = useDashboardPanels(workspaceId, userId);
   const [status, setStatus] = useState("");
 
   function persist(next: PanelPreference[], message: string) {
@@ -127,6 +146,26 @@ export function DashboardCustomization({ workspaceId, userId }: { workspaceId: s
   return (
     <div>
         <p className="text-sm text-[#A7C4DC]">Choose which CORE panels to show and arrange their order. Changes are saved in this browser for your account and current workspace.</p>
+        <div className="mt-4 rounded-lg border border-[#284663] bg-[#0B2036] p-3">
+          <label className="flex items-center gap-3 text-sm font-semibold text-[#E8F2FF]">
+            <input
+              type="checkbox"
+              checked={showModuleText}
+              disabled={!ready}
+              aria-describedby="core-module-text-help"
+              onChange={event => persist(
+                preferences.map(panel => panel.id === "moduleLauncher"
+                  ? { ...panel, showModuleText: event.target.checked }
+                  : panel),
+                event.target.checked ? "Module card text enabled." : "Compact module launcher enabled.",
+              )}
+            />
+            Show module card text
+          </label>
+          <p id="core-module-text-help" className="mt-2 text-xs leading-relaxed text-[#A7C4DC]">
+            Turn off to show compact icon-only cards on the right of Core. Module visibility and your saved panel order are preserved.
+          </p>
+        </div>
         <ul className="my-4 divide-y divide-[#284663]">
           {preferences.map((panel, index) => (
             <li key={panel.id} className="flex flex-wrap items-center justify-between gap-3 py-2">
@@ -146,7 +185,7 @@ export function DashboardCustomization({ workspaceId, userId }: { workspaceId: s
             </li>
           ))}
         </ul>
-        <button type="button" className={buttonClass} disabled={!ready} onClick={() => persist(defaults, "Default panel layout restored.")}>Reset layout</button>
+        <button type="button" className={buttonClass} disabled={!ready} onClick={() => persist(defaults, "Default panel layout and module card text restored.")}>Reset layout</button>
         <p className="mt-3 min-h-5 text-sm text-[#A7C4DC]" role="status">{status}</p>
     </div>
   );

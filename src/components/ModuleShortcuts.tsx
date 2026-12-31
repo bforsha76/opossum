@@ -1,14 +1,18 @@
 "use client";
 import {useCallback,useSyncExternalStore,useEffect,useRef,useState} from "react";
 import {useRouter,usePathname} from "next/navigation";
-import {OPOSSUM_MODULES,moduleShortcut,topLevelModuleForPath} from "@/lib/config/modules";
+import {INTELLIGENCE_MODULE,OPOSSUM_MODULES,moduleShortcut,moduleSequenceAction,navigationModuleForPath} from "@/lib/config/modules";
 
-const entries=[{href:"/",label:"Core Dashboard",n:0},
+type ShortcutKey = number | typeof INTELLIGENCE_MODULE.shortcut;
+type ShortcutEntry = {href:string;label:string;n:ShortcutKey};
+const entries: ShortcutEntry[] = [{href:"/",label:"Core Dashboard",n:0},
+ {href:INTELLIGENCE_MODULE.href,label:INTELLIGENCE_MODULE.name,n:INTELLIGENCE_MODULE.shortcut},
  ...OPOSSUM_MODULES.map(m=>({href:m.href,label:m.name,n:moduleShortcut(m)}))
  .sort((a,b)=>a.n-b.n)];
 export function moduleKeys(href:string,name:string){
- const n=entries.find(m=>m.href===href)?.n??-1;
- return n<0?{title:name}:{title:name+" · G then "+n+" or Alt / Option + "+n,"aria-keyshortcuts":"Alt+"+n,"data-opossum-key":n};
+ const n=entries.find(m=>m.href===href)?.n;
+ if(n===INTELLIGENCE_MODULE.shortcut)return {title:name+" · G then I","data-opossum-key":n};
+ return n===undefined?{title:name}:{title:name+" · G then "+n+" or Alt / Option + "+n,"aria-keyshortcuts":"Alt+"+n,"data-opossum-key":n};
 }
 
 function keyAction(e:KeyboardEvent){
@@ -27,12 +31,12 @@ export default function ModuleShortcuts(){
 const subscribePlatform=()=>()=>{};
 export function GlobalModuleKeys(){
  const router=useRouter(),path=usePathname();
- const enabled=!!path&&(path==="/"||!!topLevelModuleForPath(path)||["/activity","/preferences","/workspaces"].includes(path));
- const [status,report]=useState("Press G, release it, then press 1 for the first sidebar module.");
+ const enabled=!!path&&(path==="/"||!!navigationModuleForPath(path)||["/activity","/preferences","/workspaces"].includes(path));
+ const [status,report]=useState("Press G, then I for Intelligence or 0 for Core. Numbers 1–9 follow the business module process order.");
  const dialog=useRef<HTMLDialogElement>(null);
  const dirty=useRef(false);
  const mac=useSyncExternalStore(subscribePlatform,()=>/Mac|iPad|iPhone/.test(navigator.platform),()=>false);
- const navigate=useCallback((n:number)=>{
+ const navigate=useCallback((n:ShortcutKey)=>{
    const dest=entries.find(x=>x.n===n);
    if(!dest)return;
    if(dest.href===path&&!window.location.search){dialog.current?.close();return;}
@@ -56,13 +60,12 @@ export function GlobalModuleKeys(){
      const raw=[e.ctrlKey?"Ctrl":"",e.altKey?"Alt":"",e.shiftKey?"Shift":"",e.metaKey?"Meta":"",code].filter(Boolean).join(" + ");
      if(testing)report("Received "+raw);
      if(e.repeat||e.isComposing||e.defaultPrevented){until=0;return;}
-     const plain=!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey;
+     const plain=!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey&&!e.getModifierState("AltGraph");
      const armed=Date.now()<until;
      until=0;
      let action=keyAction(e);
      if(plain&&armed){
-       if(/^(Digit|Numpad)[0-9]$/.test(code))action=code.slice(-1);
-       else if(/^[0-9]$/.test(e.key))action=e.key;
+       action=moduleSequenceAction(code,e.key)||action;
      }
      const start=plain&&(code==="KeyG"||e.key==="g"||e.key==="G");
      if(!action&&!start)return;
@@ -74,18 +77,18 @@ export function GlobalModuleKeys(){
      }
      if(start){
        until=Date.now()+2000;
-       if(testing)report("Received G · Press a number from 0 to "+(entries.length-1));
+       if(testing)report("Received G · Press 0–9 or I");
        return;
      }
      if(testing){
        e.preventDefault();
-       report(action==="help"?"Help shortcut received":"Received "+raw+" · "+(entries.find(x=>x.n===Number(action))?.label??"No module assigned"));
+       report(action==="help"?"Help shortcut received":"Received "+raw+" · "+(entries.find(x=>String(x.n)===action)?.label??"No module assigned"));
        return;
      }
      if(action==="help"){e.preventDefault();dialog.current?.showModal();return;}
-     const n=Number(action);
-     if(!entries.some(x=>x.n===n))return;
-     e.preventDefault();navigate(n);
+     const dest=entries.find(x=>String(x.n)===action);
+     if(!dest)return;
+     e.preventDefault();navigate(dest.n);
    }
    document.addEventListener("input",edited,true);
    document.addEventListener("change",edited,true);
@@ -110,11 +113,11 @@ export function GlobalModuleKeys(){
      <h2 className="text-xl font-semibold">Keyboard shortcuts</h2>
      <button type="button" className="rounded-lg border border-[#537799] px-3 py-2 text-sm" onClick={()=>dialog.current?.close()}>Close</button>
     </header>
-    <p className="mb-3 text-sm text-[#B8D0E5]">Test keys here. Close this window to navigate with G then a number, or select a module below.</p>
+    <p className="mb-3 text-sm text-[#B8D0E5]">Test keys here. Close this window to navigate with G then a number or G then I, or select a module below.</p>
     <p role="status" className="my-3 text-[#83E4C2]">{status}</p>
     {entries.map(({n,label,href})=><button key={href} type="button" onClick={()=>navigate(n)}
       className="my-1 flex w-full items-center justify-between gap-3 rounded-lg bg-[#142E49] px-3 py-2 hover:bg-[#214563]">
-      <span>{label}</span><kbd className="text-sm text-[#82D2FF]">G then {n} · {mac?"Option":"Alt"} + {n}</kbd>
+      <span>{label}</span><kbd className="text-sm text-[#82D2FF]">{n===INTELLIGENCE_MODULE.shortcut?"G then I":<>G then {n} · {mac?"Option":"Alt"} + {n}</>}</kbd>
     </button>)}
     <p className="mt-4 text-sm text-[#BAD5EB]">Press ? for help · Esc to close</p>
    </dialog>

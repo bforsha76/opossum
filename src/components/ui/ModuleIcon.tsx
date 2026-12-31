@@ -849,6 +849,19 @@ export default function ModuleIcon({
       );
       break;
 
+    case "intelligence":
+      artwork = (
+        <>
+          <path d="M12 3.8V20.2M3.8 12H20.2M12 3.8L3.8 12L12 20.2L20.2 12Z" strokeWidth="1" />
+          <circle cx="12" cy="3.8" r="2.1" fill="#111317" strokeWidth="1.2" />
+          <circle cx="3.8" cy="12" r="2.1" fill="#111317" strokeWidth="1.2" />
+          <circle cx="20.2" cy="12" r="2.1" fill="#111317" strokeWidth="1.2" />
+          <circle cx="12" cy="20.2" r="2.1" fill="#111317" strokeWidth="1.2" />
+          <circle cx="12" cy="12" r="2.5" fill="currentColor" fillOpacity=".65" strokeWidth="1.1" />
+        </>
+      );
+      break;
+
     default:
       artwork = (
         <>

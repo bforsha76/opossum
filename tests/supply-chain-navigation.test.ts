@@ -18,8 +18,8 @@ test("legacy deep links select Supply Chain without matching unrelated routes", 
   assert.equal(topLevelModuleForPath("/engineering")?.key, "engineering");
   assert.equal(isModulePath("/projects", "/"), false);
 });
-test("shortcuts remain unique and existing unrelated assignments are stable", () => {
+test("shortcuts remain unique and follow the approved Core process order", () => {
   const shortcuts = Object.fromEntries(OPOSSUM_MODULES.map(m => [m.key, moduleShortcut(m)]));
-  assert.deepEqual(shortcuts, {projects:1, knowledge:2, estimate:3, "supply-chain":4, maker:5, market:6, finance:8, people:9, engineering:7});
+  assert.deepEqual(shortcuts, {market:1, estimate:2, "supply-chain":3, projects:4, engineering:5, maker:6, people:7, finance:8, knowledge:9});
   assert.equal(new Set(Object.values(shortcuts)).size, 9);
 });

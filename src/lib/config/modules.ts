@@ -86,7 +86,7 @@ export const OPOSSUM_MODULES: readonly ModuleDefinition[] = [
     code: "05",
     href: "/maker",
     description: "Coordinate fabrication, manufacturing and production workflows.",
-    color: "#E47B72",
+    color: "#B8C6D9",
     symbol: "MK",
     status: "Connected",
   },
@@ -107,7 +107,7 @@ export const OPOSSUM_MODULES: readonly ModuleDefinition[] = [
     code: "08",
     href: "/finance",
     description: "Financial management, cash flow, budgets, profitability and financial intelligence.",
-    color: "#B8C6D9",
+    color: "#10B981",
     symbol: "FI",
     status: "Interactive preview",
   },
@@ -132,6 +132,18 @@ export const OPOSSUM_MODULES: readonly ModuleDefinition[] = [
     status: "Foundation",
   },
 ];
+
+// Intelligence is a navigation layer, not a numbered business-record module.
+export const INTELLIGENCE_MODULE = {
+  key: "intelligence",
+  name: "Intelligence",
+  href: "/intelligence",
+  description: "AI orchestration across your OPSM workspace.",
+  color: "#C1CBD6",
+  symbol: "AI",
+  status: "Foundation",
+  shortcut: "i",
+} as const;
 
 export function getModuleDefinition(
   key: string
@@ -161,8 +173,28 @@ export function topLevelModuleForPath(pathname: string): ModuleDefinition | unde
   return OPOSSUM_MODULES.find(module => isModulePath(pathname, module.href));
 }
 
-// Preserve existing numeric shortcuts except 4 now opens Supply Chain;
-// 7 (previously Suppliers) is reassigned to Engineering.
+export function isIntelligencePath(pathname: string): boolean {
+  return isModulePath(pathname, INTELLIGENCE_MODULE.href);
+}
+
+// For navigation, accent and return history only. Business registries stay unchanged.
+export function navigationModuleForPath(pathname: string): ModuleDefinition | typeof INTELLIGENCE_MODULE | undefined {
+  return isIntelligencePath(pathname) ? INTELLIGENCE_MODULE : topLevelModuleForPath(pathname);
+}
+
+// Resolve only a second, unmodified key after the existing G prefix has been armed.
+// The caller retains the editable-element, modal, dirty-form and modifier guards.
+export function moduleSequenceAction(code: string, key: string): string {
+  if (/^(Digit|Numpad)[0-9]$/.test(code)) return code.slice(-1);
+  if (/^[0-9]$/.test(key)) return key;
+  if (code === "KeyI" || key === "i" || key === "I") return INTELLIGENCE_MODULE.shortcut;
+  return "";
+}
+
+// Shared presentation order for Core and its numeric shortcuts. Module codes and routes remain stable.
+export const CORE_MODULE_ORDER: readonly string[] = ["market", "estimate", "supply-chain", "projects", "engineering", "maker", "people", "finance", "knowledge"];
+
 export function moduleShortcut(module: ModuleDefinition): number {
-  return module.key === "engineering" ? 7 : Number(module.code);
+  const index = CORE_MODULE_ORDER.indexOf(module.key);
+  return index === -1 ? Number(module.code) : index + 1;
 }

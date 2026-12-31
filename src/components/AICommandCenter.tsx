@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { FormEvent, ReactNode } from "react";
+import type { FormEvent } from "react";
+import type { ActiveIntelligenceSectionId } from "@/lib/config/intelligence";
 import Link from "next/link";
 import { searchIndustryFoundation } from "@/lib/ai/industryFoundation";
 import CommandCenterEvidencePanel from "@/components/ai/CommandCenterEvidencePanel";
@@ -110,28 +111,18 @@ function generatePreviewResponse(prompt: string): string {
   );
 }
 
-export type CommandPanels = {
-  moduleContext: ReactNode;
-  liveBusinessOverview: ReactNode;
-  operationalInsights: ReactNode;
-  executiveSummary: ReactNode;
-};
-
 export default function AICommandCenter({
   workspaceId,
-  businessOverview,
-  renderPanels,
-  onShowLiveOverview,
+  section,
   previewEnabled = false,
   privateAllowed = false,
 }: {
   workspaceId: string;
-  businessOverview?: ReactNode;
-  renderPanels?: (panels: CommandPanels, commandInterface: ReactNode) => ReactNode;
-  onShowLiveOverview?: () => void;
+  section: ActiveIntelligenceSectionId;
   previewEnabled?: boolean;
   privateAllowed?: boolean;
-}) {  const [messages, setMessages] = useState<Message[]>([
+}) {
+  const [messages, setMessages] = useState<Message[]>([
     {
       id: "welcome",
       role: "assistant",
@@ -146,7 +137,7 @@ export default function AICommandCenter({
   const [draft, setDraft] = useState("");
   const [projects, setProjects] = useState<BusinessProject[]>([]);
   const [tasks, setTasks] = useState<BusinessTask[]>([]);
-  const [projectsLoading, setProjectsLoading] = useState(false);
+  const [projectsLoading, setProjectsLoading] = useState(true);
   const [projectsError, setProjectsError] = useState<string | null>(null);
 const [selectedTaskMetric, setSelectedTaskMetric] = useState<
   "outstanding" | "highPriority" | "blocked" | "overdue" | null
@@ -305,7 +296,9 @@ const selectedTasks =
         : selectedTaskMetric === "overdue"
           ? overdueTasks
           : [];
+const loadBusinessContext = section === "evidence" || section === "operations";
 useEffect(() => {
+  if (!loadBusinessContext) return;
   const controller = new AbortController();
 
   async function loadProjects() {
@@ -362,7 +355,7 @@ if (!controller.signal.aborted) {
   return () => {
     controller.abort();
   };
-}, [workspaceId]);
+}, [workspaceId, loadBusinessContext]);
 
   function sendPrompt(value: string) {
     const text = value.trim();
@@ -404,8 +397,8 @@ if (!controller.signal.aborted) {
               </h3>
 
               <p className="mt-1 text-xs leading-5 text-[#6B7C8F]">
-                These modules could provide authorized context to a future
-                assistant. None is connected to this preview.
+                Project and task context is retrieved through the existing authorized
+                read interface. Other listed modules are not connected to this conversation preview.
               </p>
 
               <div className="mt-4 space-y-3">
@@ -761,7 +754,6 @@ if (!controller.signal.aborted) {
   <button
     type="button"
     onClick={() => {
-      onShowLiveOverview?.();
       setSelectedTaskMetric("overdue");
       window.setTimeout(() => taskDetailsRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
     }}
@@ -821,11 +813,10 @@ if (!controller.signal.aborted) {
   );
 
   const commandInterface = (
-    <section id="assistant" className="scroll-mt-8">
-      <div className="overflow-hidden rounded-3xl border border-[#28577A] bg-gradient-to-br from-[#102B46] via-[#10263E] to-[#091C30] text-[#DCE6F0] shadow-[0_8px_32px_rgba(0,0,0,0.25)]">
+      <div className="opsm-ai-chrome overflow-hidden rounded-3xl border border-[#28577A] bg-gradient-to-br from-[#102B46] via-[#10263E] to-[#091C30] text-[#DCE6F0] shadow-[0_8px_32px_rgba(0,0,0,0.25)]">
 
         {/* HEADER */}
-        <header className="flex flex-wrap items-start justify-between gap-5 border-b border-[#28577A] p-6 sm:p-8">
+        <header className="opsm-ai-header flex flex-wrap items-start justify-between gap-5 border-b border-[#28577A] p-6 sm:p-8">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[#4D9995]">
               Intelligence interface
@@ -841,7 +832,7 @@ if (!controller.signal.aborted) {
             </p>
           </div>
 
-          <span className="inline-flex items-center gap-2 rounded-full border border-[#38BDF8]/40 bg-[#123D63] px-3 py-2 text-xs font-semibold text-[#70D6FF]">
+          <span className="opsm-ai-preview-badge inline-flex items-center gap-2 rounded-full border border-[#38BDF8]/40 bg-[#123D63] px-3 py-2 text-xs font-semibold text-[#70D6FF]">
             <span className="h-2 w-2 rounded-full bg-[#65B7C3]" />
             Interactive preview
           </span>
@@ -864,7 +855,7 @@ if (!controller.signal.aborted) {
 <div
   aria-live="polite"
   aria-label="Conversation messages"
-  className="flex max-h-[430px] min-h-[300px] flex-col gap-4 overflow-y-auto rounded-2xl border border-[#28577A] bg-[#08182B] p-4 shadow-[inset_0_0_24px_rgba(0,0,0,0.15)] sm:p-5"
+  className="opsm-ai-thread flex max-h-[430px] min-h-[300px] flex-col gap-4 overflow-y-auto rounded-2xl border border-[#28577A] bg-[#08182B] p-4 shadow-[inset_0_0_24px_rgba(0,0,0,0.15)] sm:p-5"
 >              {messages.map((message) => (
                 <div
                   key={message.id}
@@ -877,8 +868,8 @@ if (!controller.signal.aborted) {
 <div
   className={`max-w-[95%] rounded-2xl px-4 py-3 transition-all duration-200 sm:max-w-[88%] ${
     message.role === "user"
-      ? "border border-[#38BDF8]/40 bg-[#123D63] text-[#E8F6FF] shadow-[0_4px_18px_rgba(56,189,248,0.08)]"
-      : "border border-[#28577A] bg-[#102B46] text-[#DCEAF5] shadow-[0_4px_18px_rgba(0,0,0,0.15)]"
+      ? "opsm-ai-user border border-[#38BDF8]/40 bg-[#123D63] text-[#E8F6FF] shadow-[0_4px_18px_rgba(56,189,248,0.08)]"
+      : "opsm-ai-assistant border border-[#28577A] bg-[#102B46] text-[#DCEAF5] shadow-[0_4px_18px_rgba(0,0,0,0.15)]"
   }`}
 >                    <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.18em]">
                       {message.role === "user"
@@ -908,7 +899,7 @@ if (!controller.signal.aborted) {
   value={draft}
   onChange={(event) => setDraft(event.target.value)}
   placeholder="Ask about projects, inventory, knowledge, or your business..."
-  className="w-full resize-y rounded-2xl border border-[#28577A] bg-[#08182B] px-4 py-3 text-sm text-[#E8F6FF] outline-none transition-all duration-200 placeholder:text-[#7896B0] focus:border-[#38BDF8] focus:ring-2 focus:ring-[#38BDF8]/20 focus:shadow-[0_0_20px_rgba(56,189,248,0.12)]"
+  className="opsm-ai-input w-full resize-y rounded-2xl border border-[#28577A] bg-[#08182B] px-4 py-3 text-sm text-[#E8F6FF] outline-none transition-all duration-200 placeholder:text-[#7896B0] focus:border-[#38BDF8] focus:ring-2 focus:ring-[#38BDF8]/20 focus:shadow-[0_0_20px_rgba(56,189,248,0.12)]"
 />
               <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
 <p className="max-w-md text-xs leading-5 text-[#91ACC5]">
@@ -919,7 +910,7 @@ if (!controller.signal.aborted) {
   type="submit"
   disabled={!draft.trim()}
   className="
-    rounded-xl
+    opsm-ai-send rounded-xl
     border border-[#38BDF8]/40
     bg-gradient-to-r from-[#0284C7] to-[#38BDF8]
     px-5 py-2.5
@@ -938,12 +929,6 @@ if (!controller.signal.aborted) {
 </button>              </div>
             </form>
 
-            {/* LIVE CORE BUSINESS METRICS */}
-            {businessOverview && (
-              <div className="mt-6">
-                {businessOverview}
-              </div>
-            )}
           </div>
 
           {/* RIGHT PANEL */}
@@ -964,7 +949,7 @@ if (!controller.signal.aborted) {
   key={prompt}
   type="button"
   onClick={() => sendPrompt(prompt)}
-  className="group flex w-full items-center justify-between gap-3 rounded-xl border border-[#28577A] bg-[#102B46] px-4 py-3 text-left text-sm text-[#DCEAF5] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#38BDF8] hover:bg-[#173B5C] hover:shadow-[0_4px_18px_rgba(56,189,248,0.12)]"
+  className="opsm-ai-suggestion group flex w-full items-center justify-between gap-3 rounded-xl border border-[#28577A] bg-[#102B46] px-4 py-3 text-left text-sm text-[#DCEAF5] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#38BDF8] hover:bg-[#173B5C] hover:shadow-[0_4px_18px_rgba(56,189,248,0.12)]"
 >                    <span>{prompt}</span>
 
                     <span className="text-[#4D9995] transition group-hover:translate-x-0.5">
@@ -975,16 +960,8 @@ if (!controller.signal.aborted) {
               </div>
             </section>
 
-            {!renderPanels && (
-              <>
-                {moduleContext}
-                {liveBusinessOverview}
-                {operationalInsights}
-                {executiveSummary}
-              </>
-            )}
 {/* DESIGN PRINCIPLE */}
-<section className="rounded-2xl border border-[#38BDF8]/30 bg-gradient-to-br from-[#123D63] to-[#0B2036] p-4 shadow-[inset_0_0_20px_rgba(56,189,248,0.05)]">
+<section className="opsm-ai-guidance rounded-2xl border border-[#38BDF8]/30 bg-gradient-to-br from-[#123D63] to-[#0B2036] p-4 shadow-[inset_0_0_20px_rgba(56,189,248,0.05)]">
   <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#70D6FF]">
     Design principle
   </p>
@@ -996,12 +973,8 @@ if (!controller.signal.aborted) {
 </section>          </div>
         </div>
 
-{previewEnabled && <CommandCenterEvidencePanel workspaceId={workspaceId} privateAllowed={privateAllowed} />}
-<WorkspacePriorityBriefPanel key={"priority-brief:"+workspaceId} workspaceId={workspaceId} />
-<OperationalReadinessPanel key={workspaceId} workspaceId={workspaceId} />
-
 {/* FOOTER */}
-<footer className="border-t border-[#28577A] bg-[#08182B]/40 px-6 py-4 sm:px-8">
+<footer className="opsm-ai-footer border-t border-[#28577A] bg-[#08182B]/40 px-6 py-4 sm:px-8">
   <div className="flex flex-wrap items-center gap-3">
     <span
       aria-hidden="true"
@@ -1009,15 +982,44 @@ if (!controller.signal.aborted) {
     />
 
     <p className="text-xs leading-5 text-[#91ACC5]">
-      {previewEnabled
-        ? "Isolated evidence preview: no live AI model, external provider requests, or automated business actions."
-        : "Prototype status: no live AI model, connected business records, external requests, or automated business actions."}
+      Conversation preview: prompts are simulated locally. Live, gated workflows are available in their respective Intelligence sections.
     </p>
   </div>
 </footer>      </div>
+  );
+
+  // Only the selected workspace section is mounted. All existing AI panels keep
+  // their own authorization, policy, approval and request behavior.
+  return (
+    <section id="assistant" className="scroll-mt-8 opsm-ai-obsidian min-w-0 space-y-4">
+      {section === "command" && commandInterface}
+      {section === "evidence" && (
+        <>
+          {moduleContext}
+          {previewEnabled ? (
+            <CommandCenterEvidencePanel workspaceId={workspaceId} privateAllowed={privateAllowed} />
+          ) : (
+            <p role="status" className="rounded-xl border border-[#505760] bg-[#15171B] p-4 text-sm text-[#C1CBD6]">
+              The isolated evidence preview is not enabled for this environment. Workspace context remains subject to its existing access checks.
+            </p>
+          )}
+        </>
+      )}
+      {section === "briefs" && (
+        <WorkspacePriorityBriefPanel key={"priority-brief:" + workspaceId} workspaceId={workspaceId} />
+      )}
+      {section === "operations" && (
+        <>
+          <div className="grid min-w-0 gap-4 xl:grid-cols-2">
+            {liveBusinessOverview}
+            {operationalInsights}
+          </div>
+          {executiveSummary}
+          <OperationalReadinessPanel key={workspaceId} workspaceId={workspaceId} />
+        </>
+      )}
     </section>
   );
-  return renderPanels ? renderPanels({moduleContext,liveBusinessOverview,operationalInsights,executiveSummary},commandInterface) : commandInterface;
 }
 
 function buildPreviewWithIndustryReferences(prompt: string): string {

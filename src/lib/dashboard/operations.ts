@@ -6,9 +6,12 @@ export type ActionRow = {
   date: string | null; project: string | null; assignee: string | null; href: string;
 };
 export type CalendarRow = { id: string; date: string; title: string; module: string; kind: string; href: string };
+export type PortfolioMilestone = { id: string; name: string; due: string; status: string };
 export type PortfolioRow = {
   id: string; reference: string; name: string; status: string; stage: string | null;
   due: string | null; value: string | null; tasks: number; completed: number;
+  // Optional for compatibility with existing clients/fixtures during deployment.
+  start?: string | null; milestones?: PortfolioMilestone[]; milestoneCount?: number;
 };
 export type Operations = {
   metrics: {
@@ -103,11 +106,22 @@ WITH projects_open AS (
 ), task_counts AS (
  SELECT project_record_id,count(*)::int tasks,count(*) FILTER(WHERE status='completed')::int completed
  FROM task_rows GROUP BY project_record_id
+), gantt_dated_milestones AS (
+ SELECT m.project_record_id,m.record_id::text id,m.name,m.target_date::text due,m.status,
+ row_number() OVER (PARTITION BY m.project_record_id ORDER BY m.target_date,m.record_id) milestone_rank
+ FROM milestones m WHERE m.target_date IS NOT NULL
+), gantt_milestone_summary AS (
+ SELECT project_record_id,count(*)::int "milestoneCount",
+ coalesce(jsonb_agg(jsonb_build_object('id',id,'name',name,'due',due,'status',status) ORDER BY due,id)
+ FILTER (WHERE milestone_rank<=25),'[]'::jsonb) milestones
+ FROM gantt_dated_milestones GROUP BY project_record_id
 ), portfolio AS (
  SELECT p.record_id::text id,p.reference_number reference,p.name,p.status,p.workflow_stage stage,
- p.target_completion_date::text due,p.project_value::text value,
- coalesce(t.tasks,0) tasks,coalesce(t.completed,0) completed
+ p.start_date::text "start",p.target_completion_date::text due,p.project_value::text value,
+ coalesce(t.tasks,0) tasks,coalesce(t.completed,0) completed,
+ coalesce(g.milestones,'[]'::jsonb) milestones,coalesce(g."milestoneCount",0) "milestoneCount"
  FROM projects_open p LEFT JOIN task_counts t ON t.project_record_id=p.record_id
+ LEFT JOIN gantt_milestone_summary g ON g.project_record_id=p.record_id
 ), actions AS (
  SELECT 'project:'||record_id id,'Projects' module,name title,'Project deadline overdue' detail,
  'urgent' priority,target_completion_date date,name project,NULL::text assignee,'/projects/'||record_id href

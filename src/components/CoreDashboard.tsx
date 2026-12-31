@@ -1,19 +1,21 @@
 "use client";
 
 import { useEffect,useState } from "react";
+import type { CSSProperties } from "react";
 import Link from "next/link";
 import ModuleIcon from "@/components/ui/ModuleIcon";
-import AICommandCenter from "@/components/AICommandCenter";
 import DashboardPanels,{useDashboardPanels} from "@/components/DashboardPanels";
+import CoreProjectGantt from "@/components/CoreProjectGantt";
+import CoreIntelligenceQuickAccess from "@/components/CoreIntelligenceQuickAccess";
 import {useCoreOperations,BusinessKpis,ActionCenter,ProjectPortfolio,BusinessCalendar,QuickActions} from "@/components/CoreOperations";
-import { OPOSSUM_MODULES } from "@/lib/config/modules";
+import { CORE_MODULE_ORDER, OPOSSUM_MODULES } from "@/lib/config/modules";
 import type {DashboardRole} from "@/lib/dashboard/operations";
 
 interface RecentActivityEntry {
   id:string; module_key:string|null; action:string; created_at:string;
 }
-type CoreDashboardProps={workspaceId:string;workspaceName:string;userId:string;role:DashboardRole;logoUrl?:string;commandCenterPreview?:boolean};
-export default function CoreDashboard({workspaceId,workspaceName,userId,role,logoUrl,commandCenterPreview=false}:CoreDashboardProps){
+type CoreDashboardProps={workspaceId:string;workspaceName:string;userId:string;role:DashboardRole;logoUrl?:string};
+export default function CoreDashboard({workspaceId,workspaceName,userId,role,logoUrl}:CoreDashboardProps){
   const model=useCoreOperations(workspaceId);
   const panelLayout=useDashboardPanels(workspaceId,userId);
   const [systemHealth,setSystemHealth]=useState<"checking"|"online"|"offline">("checking");
@@ -148,14 +150,44 @@ export default function CoreDashboard({workspaceId,workspaceName,userId,role,log
   );
 
 
+  const moduleRank = (key: string) => {
+    const index = CORE_MODULE_ORDER.indexOf(key);
+    return index === -1 ? Number.MAX_SAFE_INTEGER : index;
+  };
+  // A presentation-only copy: preserve sidebar navigation, registry order and shortcut assignments.
+  const launcherModules = [...OPOSSUM_MODULES].sort((a, b) => moduleRank(a.key) - moduleRank(b.key));
+
+  const compactModules = !panelLayout.showModuleText;
   const moduleLauncher=(
-    <section id="modules" className="rounded-2xl border border-[#284663] bg-[#10263E] p-5 sm:p-6">
-      <h2 className="mb-4 text-xl font-semibold">Business modules</h2>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {OPOSSUM_MODULES.map(module=><Link key={module.key} href={module.href} className="flex items-center gap-3 rounded-xl border border-[#294A70] bg-[#091B30] p-4 hover:bg-[#173B5B]">
-          <span className="shrink-0" style={{color:module.color}}><ModuleIcon moduleKey={module.key} size={26}/></span>
-          <span className="min-w-0 flex-1"><span className="block font-semibold">{module.name}</span><span className="text-xs text-[#A7C4DC]">{module.description}</span></span><span aria-hidden="true" className="text-[#76C7FF]">↗</span>
-        </Link>)}
+    <section
+      id="modules"
+      aria-labelledby="core-module-launcher-heading"
+      className={`core-module-launcher rounded-2xl border border-[#284663] bg-[#10263E] p-5 sm:p-6${compactModules ? " core-module-launcher--compact" : ""}`}
+    >
+      <h2 id="core-module-launcher-heading" className="mb-4 text-xl font-semibold">Business modules</h2>
+      <div className="core-module-grid">
+        {launcherModules.map(module => (
+          <Link
+            key={module.key}
+            href={module.href}
+            className="core-module-card"
+            aria-label={compactModules ? module.name : undefined}
+            title={compactModules ? module.name : undefined}
+            style={{ "--core-card-accent": module.color } as CSSProperties}
+          >
+            <span className="core-module-icon" aria-hidden="true">
+              <ModuleIcon moduleKey={module.key} size={48} />
+            </span>
+            {compactModules && <span className="core-module-card-code" aria-hidden="true">{module.symbol}</span>}
+            {!compactModules && <>
+              <span className="core-module-card-copy">
+                <span className="core-module-card-title">{module.name}</span>
+                <span className="core-module-card-description">{module.description}</span>
+              </span>
+              <span className="core-module-card-link-mark" aria-hidden="true">↗</span>
+            </>}
+          </Link>
+        ))}
       </div>
     </section>
   );
@@ -166,20 +198,18 @@ export default function CoreDashboard({workspaceId,workspaceName,userId,role,log
         {logoUrl&&<img src={logoUrl} alt={workspaceName} className={`max-h-20 max-w-44 object-contain ${/^Fibonatree\b/i.test(workspaceName)?"brightness-0 invert":""}`}/>}
       </header>
       <div className="mx-auto max-w-[100rem] px-4 py-6 sm:px-8">
-        <AICommandCenter workspaceId={workspaceId} previewEnabled={commandCenterPreview} privateAllowed={role==="owner"||role==="admin"} onShowLiveOverview={()=>panelLayout.show("liveBusinessOverview")}
-          renderPanels={(commandPanels,commandInterface)=><DashboardPanels layout={panelLayout} sections={{
-            ...commandPanels,
+        <DashboardPanels layout={panelLayout} sections={{
             atAGlance:<BusinessKpis model={model}/>,
             actionCenter:<ActionCenter model={model}/>,
             quickActions:<QuickActions role={role}/>,
             projectPortfolio:<ProjectPortfolio model={model}/>,
+            projectGantt:<CoreProjectGantt model={model}/>,
             businessCalendar:<BusinessCalendar model={model}/>,
             moduleLauncher,
-            aiCommand:commandInterface,
+            aiCommand:<CoreIntelligenceQuickAccess />,
             recentActivity:activityPanel,
             systemStatus,
-          }}/>}
-        />
+          }}/>
       </div>
     </main>
   );

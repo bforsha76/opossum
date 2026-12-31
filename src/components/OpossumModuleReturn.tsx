@@ -3,12 +3,12 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { topLevelModuleForPath, supplyChainSectionForPath } from "@/lib/config/modules";
+import { navigationModuleForPath, supplyChainSectionForPath } from "@/lib/config/modules";
 
 type Stop = { root: string; name: string; href: string };
 function stopFor(path: string, href: string): Stop | null {
   if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\")) return null;
-  const m = supplyChainSectionForPath(path) ?? topLevelModuleForPath(path);
+  const m = supplyChainSectionForPath(path) ?? navigationModuleForPath(path);
   if (path === "/") return {root:"/",name:"Core",href};
   if (path === "/suppliers" || path.startsWith("/suppliers/")) return {root:"/suppliers",name:"Suppliers",href};
   if (path === "/projects" || path.startsWith("/projects/")) return {root:"/projects",name:"Projects",href};
