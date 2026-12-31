@@ -1,0 +1,34 @@
+{
+  "phase": "OPSM-FIN.2D.4",
+  "date": "2026-12-31",
+  "migration": {
+    "path": "database/migration-candidates/095_finance_valuation_allocation_foundation.sql",
+    "sha256": "f00037d907dfa2e9916fed619bca6df3fc5c520ef8c42d058cdc1ad9915781b0"
+  },
+  "serviceFiles": {
+    "writer-inventory.json": "258b4f5a9ea7c4e004a9677653c77e938dd445d40135373feec9ae7f9cfc0baf",
+    "WRITER-COVERAGE.md": "cbbba7c0d3fdfdcb970308112ef1968f017ffe93f99d498b1a0b70672a9ad285",
+    "source-service.test.cjs": "0af514a7b16970ef0f61c3b715d560e8b75a5613bd0941c6201f25fd135b1a54",
+    "source-service.cjs": "020d73d3a19461b5c051a58512db47287ad10d42417282f163ad60bd163c9485",
+    "OPSM-FIN-2C-offline-regression.cjs": "82b299c94f48f4d401fdda921bd43ef4e0f90bb871214df109089fdc4273ea4f",
+    "OPSM-FIN-2C-canonical-financial-contracts.cjs": "b83a3dd2a25e350a973449252b48306d5b764794e2c514cb3871f8b99e87f768"
+  },
+  "rehearsalFiles": {
+    "query-contract.json": "573f8be4b68c49da656fdabe9d6dada60d24e7cbc0a833cc1540afb73489f539",
+    "FIN-2E-REHEARSAL-GATES.md": "49364ef8d1fa52977fda657c35ef3ea7394b66e76c5a1425846fdf434c73c2d3",
+    "transaction-rehearsal.test.cjs": "9cd1a5ab32c61d62679c215b556e12c4baffff52bb92d8069de748ce20bf8418",
+    "transaction-rehearsal.cjs": "6404a6ed822452c6cc071d0bcc0d1e76ade4395b0988347ca3a46dc573209f5e",
+    "schema-contract.json": "fb19ddba8ce6b3523b75822a3cc10e25b0a0e56e757b2a71600f84abf29e064b",
+    "isolated-evidence-reader.cjs": "7ed5c74c0cabd1b47b72b566f87ad3132512a3a6c79d4f1e06f0c7ada9f5b36a"
+  },
+  "regressions": {
+    "reference": 63,
+    "sourceService": 40,
+    "transactionHardening": 41,
+    "total": 144
+  },
+  "runtimeIntegration": "not wired",
+  "databaseExecution": "not performed",
+  "activation": "blocked",
+  "notes": "Manifest omits its own fingerprint; the controlled utility pins it with the other packaged files."
+}

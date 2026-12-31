@@ -1,0 +1,704 @@
+{
+  "baseline": {
+    "branch": "review/allocation-start",
+    "head": "f63d79a74bce8bcd455138bfff175f59e91c5935"
+  },
+  "migrationCandidate": "095_finance_valuation_allocation_foundation.sql",
+  "writerCandidates": [
+    {
+      "path": "database/migrations/015_inventory_foundation.sql",
+      "kind": "lexical-candidate",
+      "gitBlob": "4a6d277a4c98d306468382faae967625724b3b50",
+      "sha256": "55669fc3ef0d27e2af03d723e98edecf733558c0f449d4bced0f7456e95eb7c1"
+    },
+    {
+      "path": "database/migrations/016_inventory_stock_posting.sql",
+      "kind": "lexical-candidate",
+      "gitBlob": "8f9eb96794c3d81c4b576f38ef2e87d8954514a3",
+      "sha256": "c1d8ce6a2b575f9ef82a1b6d35f78b15d15a20880343e3c6a46c2d33082587ca"
+    },
+    {
+      "path": "database/migrations/017_inventory_transfers_and_reversals.sql",
+      "kind": "lexical-candidate",
+      "gitBlob": "0ccca5350f6dd4a69b49142919717395964487ec",
+      "sha256": "a56a7daa5e47afb88ee72188d6e0e65c2cd0d88975cf1e9c6cb4e5c10c8d1525"
+    },
+    {
+      "path": "database/migrations/019_inventory_request_registry.sql",
+      "kind": "lexical-candidate",
+      "gitBlob": "dbe823ed6cfe7bcfe876472a08d54a7d5799c6cd",
+      "sha256": "86b74c9d7c40d15f0d0f010561192b3003b1cee6f90c0c73dcd82164ecfa428f"
+    },
+    {
+      "path": "database/migrations/020_inventory_item_registration.sql",
+      "kind": "lexical-candidate",
+      "gitBlob": "1e414e7a7f7b2c47fadea69bc0d1b53b05533fcd",
+      "sha256": "8fc2fb48c0bc2b2eba1c9947e3f295112ea98e70bfdb2e0c7f7e8044b7dd01b0"
+    },
+    {
+      "path": "database/migrations/023_inventory_lifecycle_management.sql",
+      "kind": "lexical-candidate",
+      "gitBlob": "75fc8ad669f154299c0281d3e08dbf9d753fef71",
+      "sha256": "15face190e037e937cd66afe4e910f393764978fbfedde06ddaabfece5375a06"
+    },
+    {
+      "path": "database/migrations/028_inventory_configuration_management.sql",
+      "kind": "lexical-candidate",
+      "gitBlob": "062e0255ddb5f8640731f4134b3725b77129318b",
+      "sha256": "8d507a3972510e1ebeaaf2367edbc21cd3a36cff498ace344f48f51eb0bd05bd"
+    },
+    {
+      "path": "database/migrations/041_project_material_reservations.sql",
+      "kind": "lexical-candidate",
+      "gitBlob": "7372406faf68f1b2496b6eed9a25bd02cf56c5ad",
+      "sha256": "cb6c16260de3fcce64e1a0e02e8a8729aa43dff1c7935f9f794c2c81ed9ed103"
+    },
+    {
+      "path": "database/migrations/042_issue_project_materials.sql",
+      "kind": "lexical-candidate",
+      "gitBlob": "92fe17c2af38dc50d32173985892288442108ffd",
+      "sha256": "196d719933abfb83867f12d14510ae04a7f7c54880977403a10632e4fa96bfbd"
+    },
+    {
+      "path": "database/migrations/043_return_project_materials.sql",
+      "kind": "lexical-candidate",
+      "gitBlob": "2e1210c33ae8167c0a41148a85a6f6525aba99f3",
+      "sha256": "7929311d518fd326ab49f1c672444cf361c24eeaa305ba3ca67ce55b258e52d0"
+    },
+    {
+      "path": "database/migrations/055_maker_material_return_locations.sql",
+      "kind": "lexical-candidate",
+      "gitBlob": "2a55e95dc6a62f138c275a1e178f69c1da962ab1",
+      "sha256": "acc60cbccb4b3cb6457e67c5a63c4d524e6acfdcd9ee08ae3b2598dd15c55de8"
+    },
+    {
+      "path": "database/migrations/058_project_checklists.sql",
+      "kind": "lexical-candidate",
+      "gitBlob": "9c5cfabe524ec8f381509dc56d3bc3e91edf131f",
+      "sha256": "000f502708eb527e6a282647cc47c4cfb623df4351a0ef5e5711eed981617f26"
+    },
+    {
+      "path": "database/migrations/078_award_material_registration.sql",
+      "kind": "lexical-candidate",
+      "gitBlob": "5e613c10b5bb315dd62798f18bc16cff767b31eb",
+      "sha256": "e1ac488f9132a30dcbc3fe473caf64f1b11905796afd1370d42d35e6e7531fe6"
+    },
+    {
+      "path": "scripts/audit-material-identity.cjs",
+      "kind": "lexical-candidate",
+      "gitBlob": "702a2cd7f83fa18664eea74b206c38b4bc84b755",
+      "sha256": "13e935fe105edde8cce91855e8627270e0ccd4a9495de987c9bc44ce53da3344"
+    },
+    {
+      "path": "scripts/reconcile-legacy-054.mjs",
+      "kind": "lexical-candidate",
+      "gitBlob": "8e7995f99e32ad4dbc0f82c4dc522ff8ebe6dd30",
+      "sha256": "7fd07d2a0dd6e3d2b41e5f3dfb63c49df3ccca82411075e7b26a5ea81ff90c4e"
+    },
+    {
+      "path": "scripts/test-award-material-registration.cjs",
+      "kind": "lexical-candidate",
+      "gitBlob": "9401c5bce1f799d4d4eee87518a80fe845593eb5",
+      "sha256": "71bf9ad2e39287e66d611e14ee04437d67db1ca79e69fa004f62fc54aa48b550"
+    },
+    {
+      "path": "scripts/test-engineering-drawings.cjs",
+      "kind": "lexical-candidate",
+      "gitBlob": "091d3837c85310a6f15432dc8412c4a39c12cc0e",
+      "sha256": "5a490321679844ab224ddf675ab7b0f39dd8f8076b20bbaff6376821f98f033a"
+    },
+    {
+      "path": "scripts/test-inventory-concurrency.mjs",
+      "kind": "lexical-candidate",
+      "gitBlob": "2008802a9ab3ac2a14df7e537c34e08e9d9d38cf",
+      "sha256": "48cb43603231b846df780d33ac834a9f4373fc91cfaf939737b297a1cfdaf126"
+    },
+    {
+      "path": "scripts/test-inventory-initialization-concurrency.mjs",
+      "kind": "lexical-candidate",
+      "gitBlob": "12d510a8dab372a1c4fc622f3dbc1f8492c253d6",
+      "sha256": "b48d468837e47d58dc690f4c4ad5e4c831cc39de4fedb4803a7bb8e1000a09da"
+    },
+    {
+      "path": "scripts/test-inventory-registration-concurrency.mjs",
+      "kind": "lexical-candidate",
+      "gitBlob": "a8448f7c89c6f90666e1c7540d9a5b7d1242d78d",
+      "sha256": "8aa8335db2565e8e06739f75458da68492134b95fd381fa841da5f5c2934418c"
+    },
+    {
+      "path": "scripts/test-inventory-registration-security-concurrency.mjs",
+      "kind": "lexical-candidate",
+      "gitBlob": "fb8db32b772f9eb9e0feb6eeba31112881e5f8d3",
+      "sha256": "cd2253e808cbaf7cd98cc6139991a229d0aee2d19e7cc12982fbf2c36c4f027a"
+    },
+    {
+      "path": "scripts/test-inventory-request-registry-concurrency.mjs",
+      "kind": "lexical-candidate",
+      "gitBlob": "af143dcf3b9e319d364faf49e25ab2ee771a5844",
+      "sha256": "abe0a7ca1120675313ae405eb75f9175da1e54a5907feea4d74a0838a948bc61"
+    },
+    {
+      "path": "scripts/test-inventory-transfer-concurrency.mjs",
+      "kind": "lexical-candidate",
+      "gitBlob": "e18d9e6161956d9601d2b8b502852c8827dad5c5",
+      "sha256": "8b8ba525114cc5c2be3191d683db164916704e82ff705f37ed190c819c072de8"
+    },
+    {
+      "path": "scripts/test-p2e-live.cjs",
+      "kind": "lexical-candidate",
+      "gitBlob": "e174ee608c23322137f8dc8c938e989b1050c43d",
+      "sha256": "387f7f1875b413300407c6c6fbca79317ad269e28587273510a839188f20bc6d"
+    },
+    {
+      "path": "scripts/test-project-readiness.cjs",
+      "kind": "lexical-candidate",
+      "gitBlob": "87449fa5f46f8e270e2431591eaa871aaca72000",
+      "sha256": "06f6570635b6db566552e813dbd6aa7f43d31bd926142ef4815d8970a19cf852"
+    },
+    {
+      "path": "src/app/api/inventory/registration/route.ts",
+      "kind": "lexical-candidate",
+      "gitBlob": "bad983e733a772ced5f54e4db2a4f99540cdfe39",
+      "sha256": "a9199ea1b10c23e5acf8b3907b06a526bccd6748640d382c9b59bd42337bd18c"
+    },
+    {
+      "path": "src/app/api/projects/checklist/route.ts",
+      "kind": "lexical-candidate",
+      "gitBlob": "eb021b98e2532a633b15a1015f8e1a4d69f4449c",
+      "sha256": "eadf6f067d5f9a8e18d534ae340535ea7ebbed62c35761c9b47bfdeac091e76b"
+    },
+    {
+      "path": "src/app/api/projects/materials/route.ts",
+      "kind": "lexical-candidate",
+      "gitBlob": "c44facdaa5e8b8eac5c9912d52ad1f7ec7de5e98",
+      "sha256": "680f7ff4d3afaa708aefe0b75d8f5245f4fe2924797d6fbc775b2eb367d38506"
+    },
+    {
+      "path": "src/app/api/projects/production-closeout/route.ts",
+      "kind": "lexical-candidate",
+      "gitBlob": "e8b8c914f0504c260c2eefadbe970c050b035fc3",
+      "sha256": "dfebafdca104d1be5b19107e7ec0c7780996d8de06ffcb90aad29599cad501f1"
+    },
+    {
+      "path": "src/app/api/suppliers/route.ts",
+      "kind": "lexical-candidate",
+      "gitBlob": "d2a4ecd33dafcc5d33003deadcf32da998a9fd53",
+      "sha256": "f20bc204b291ec3ffac6451b70ffea84300d4da1952536155b6050171794050f"
+    },
+    {
+      "path": "src/lib/applyChangePlan.ts",
+      "kind": "lexical-candidate",
+      "gitBlob": "39fe5e70ffa849e809677990d2452d5acd1caa79",
+      "sha256": "1220385e807ab59d7ad3feaa7f6e90e04873165fb998f0aa0e66de2265cccb7f"
+    },
+    {
+      "path": "src/lib/projects/materialCloseout.ts",
+      "kind": "lexical-candidate",
+      "gitBlob": "0c30e8bca5ae30dab19615754b30cd464e5a5cb4",
+      "sha256": "7f4f1bd50b57fbb8088b5672db227c62d6c39419aea8bbdc2ba31828370cc44f"
+    },
+    {
+      "path": "src/lib/projects/materialRequirements.ts",
+      "kind": "lexical-candidate",
+      "gitBlob": "bf30243575ecc66ccd722cbd6f1622be5afa32f8",
+      "sha256": "6accd6998a80abcc7b948745d5c250973fac565821c8952212c0e72a4f25d435"
+    }
+  ],
+  "routineFingerprints": [
+    {
+      "name": "apply_inventory_operation_movement",
+      "arguments": "p_workspace_id uuid, p_operation_id uuid, p_operation_kind text, p_actor_user_id uuid, p_item_id uuid, p_location_id uuid, p_lot_id uuid, p_movement_kind text, p_amount numeric, p_reason text",
+      "sha256": "08754899d0a12f4204054746650d9a8794fbcfec39f5a2478190108a4added71"
+    },
+    {
+      "name": "apply_inventory_rational_operator",
+      "arguments": "p_left numeric[], p_right numeric[], p_operator text",
+      "sha256": "77444692f63eafc2e22bd026244d5586d3796565bccb1ba9a2aa62f539d59e7f"
+    },
+    {
+      "name": "archive_inventory_record",
+      "arguments": "p_workspace_id uuid, p_actor_user_id uuid, p_session_id uuid, p_request_id uuid, p_record_type text, p_record_id uuid, p_reason text, p_expected_revision bigint",
+      "sha256": "e050e6b0310c4be1e8e2a2dfef022e2cc003bec30991a7b59339406d260fd4d2"
+    },
+    {
+      "name": "authorize_inventory_configuration",
+      "arguments": "p_workspace_id uuid, p_actor_user_id uuid, p_session_id uuid",
+      "sha256": "5833be6c7878577eda84bc4b6f708880565281644cb1db94a02f4432748ce763"
+    },
+    {
+      "name": "authorize_inventory_initialization",
+      "arguments": "p_workspace_id uuid, p_actor_user_id uuid, p_session_id uuid",
+      "sha256": "8cb9db2bb4e5b785524ffa0c9dcc6c7ca700bb19bb71adb11adb0a17f1837471"
+    },
+    {
+      "name": "authorize_inventory_lifecycle",
+      "arguments": "p_workspace_id uuid, p_actor_user_id uuid, p_session_id uuid, p_operation_kind text",
+      "sha256": "8ec179cd0e47d80133199ef0d68e686dd6976e0a6b211f0080cfba3c0b9a2e24"
+    },
+    {
+      "name": "authorize_inventory_operation",
+      "arguments": "p_workspace_id uuid, p_actor_user_id uuid, p_session_id uuid, p_operation_kind text",
+      "sha256": "32f7670bc0b39c8257902b831f0bcf43e4ae7cc416b16f958b9fe8a469429a31"
+    },
+    {
+      "name": "authorize_inventory_profile_management",
+      "arguments": "p_workspace_id uuid, p_actor_user_id uuid, p_session_id uuid",
+      "sha256": "47f5d167fd9d06378831cf0674f73a268e29bed219a0edcc0b83894d33218379"
+    },
+    {
+      "name": "authorize_inventory_registration",
+      "arguments": "p_workspace_id uuid, p_actor_user_id uuid, p_session_id uuid",
+      "sha256": "d47d23e1b480c9d2cdb38f26f45496ba83d54ff129697bbcd9e81766566898b6"
+    },
+    {
+      "name": "create_inventory_configuration",
+      "arguments": "p_workspace_id uuid, p_actor_user_id uuid, p_session_id uuid, p_request_id uuid, p_record_type text, p_payload jsonb",
+      "sha256": "77fc6ebbaed53ff80e23e57deb2fef0e538447164191f9343094250f155815b7"
+    },
+    {
+      "name": "create_inventory_material_profile",
+      "arguments": "p_workspace_id uuid, p_actor_user_id uuid, p_session_id uuid, p_request_id uuid, p_payload jsonb",
+      "sha256": "f7ab735ae60123b1af86079dcae322c83b63585dabd335b97eb585f55456af20"
+    },
+    {
+      "name": "delete_inventory_record",
+      "arguments": "p_workspace_id uuid, p_actor_user_id uuid, p_session_id uuid, p_request_id uuid, p_record_type text, p_record_id uuid, p_reason text, p_expected_revision bigint",
+      "sha256": "aee3e4e1c4d78c48df428b3d9aeccccf5f210c300443a2a4f0ebaedc59856cbf"
+    },
+    {
+      "name": "evaluate_inventory_formula",
+      "arguments": "p_formula text, p_variables jsonb",
+      "sha256": "8c7940f9160544bdc9990fbc7db4a21253b856d13714e969a3d2c35436ce9a8f"
+    },
+    {
+      "name": "evaluate_inventory_formula_rational",
+      "arguments": "p_formula text, p_variables jsonb",
+      "sha256": "9d77db06c3b0b39751713f092ba23b2a287e7ad33420c5c96f8f9d550be50917"
+    },
+    {
+      "name": "execute_inventory_configuration",
+      "arguments": "p_workspace_id uuid, p_actor_user_id uuid, p_session_id uuid, p_request_id uuid, p_record_type text, p_record_id uuid, p_operation_kind text, p_expected_revision bigint, p_expected_lifecycle_revision bigint, p_payload jsonb",
+      "sha256": "570a76e3fa2af1659207619f8ccb22e9e953932866524efce76f23c14aab1ef2"
+    },
+    {
+      "name": "execute_inventory_lifecycle",
+      "arguments": "p_workspace_id uuid, p_actor_user_id uuid, p_session_id uuid, p_request_id uuid, p_record_type text, p_record_id uuid, p_operation_kind text, p_reason text, p_expected_revision bigint",
+      "sha256": "ccd6471d85a3f944e50eb465ac6bd8f09acfd3c3be83558f5dc0d1f2aa563b97"
+    },
+    {
+      "name": "execute_inventory_profile_publication",
+      "arguments": "p_workspace_id uuid, p_actor_user_id uuid, p_session_id uuid, p_request_id uuid, p_profile_id uuid, p_expected_version integer, p_payload jsonb",
+      "sha256": "21280176963ed875f508275c955a06c1d034c41709171c7c6ade63fdb28b0cd3"
+    },
+    {
+      "name": "generate_inventory_reference",
+      "arguments": "p_workspace_id uuid, p_registration_id uuid",
+      "sha256": "00fb172b24b36912fc6c12a850f742015dbe6ad21f8bb1fbd4d1849f10fd2bd6"
+    },
+    {
+      "name": "get_inventory_configuration_revisions",
+      "arguments": "p_workspace_id uuid, p_record_type text, p_record_id uuid",
+      "sha256": "173c60a3a37dca814171de01ffcae4cbcbd5ba98f65d14c9fdd150bcf4dc6bf0"
+    },
+    {
+      "name": "guard_inventory_configuration_gate",
+      "arguments": "",
+      "sha256": "e146e35ede08cfc43f7567028951876e09925bab72c1418ef4c65226009675f2"
+    },
+    {
+      "name": "guard_inventory_configuration_identity_final",
+      "arguments": "",
+      "sha256": "7d509b4d971f1028c655b76f47c7469673816d36bde8828946ffc2b713d6edc1"
+    },
+    {
+      "name": "guard_inventory_configuration_lifecycle",
+      "arguments": "",
+      "sha256": "52cfc89cc7101e8d3c62d90ea3ea6fd2a44b9850401b16a48cdc58babf468e2b"
+    },
+    {
+      "name": "guard_inventory_configuration_write",
+      "arguments": "",
+      "sha256": "601602e9c6154a503776017ef74b62583df82ff3a32a322191c6206d86ffd61f"
+    },
+    {
+      "name": "guard_inventory_core_lifecycle",
+      "arguments": "",
+      "sha256": "a6a2f971880fea6e4e9b0e91e5250a081357fb6992cac506d12a82d693157f12"
+    },
+    {
+      "name": "guard_inventory_deleted_identity",
+      "arguments": "",
+      "sha256": "e87e70e117afe2c368b1fa3b691ae3e3a4efdc24dbda08c741001e978b6ff889"
+    },
+    {
+      "name": "guard_inventory_initialization_gate",
+      "arguments": "",
+      "sha256": "5188d7828b3a29994aeadc4373f97b266c90eeb7847faed1e07fb61a153d7234"
+    },
+    {
+      "name": "guard_inventory_initialization_insert",
+      "arguments": "",
+      "sha256": "7d2f5008b38d2ee6b9e3fc494b1e392c5d3cdb988bf56c5a00fe66a5d7902b89"
+    },
+    {
+      "name": "guard_inventory_item_deletion",
+      "arguments": "",
+      "sha256": "6a4d77348fc18fb2c4174bb107ce627674c8c09bb8169812bccd97250cab2c66"
+    },
+    {
+      "name": "guard_inventory_item_insert",
+      "arguments": "",
+      "sha256": "2e4f5377542a37f81d3a664a77191ec552ec30c9ad479c2f086ba529e74a1a4a"
+    },
+    {
+      "name": "guard_inventory_item_reference",
+      "arguments": "",
+      "sha256": "ab925f75e87758bfa88bfada210a9fbc5b85e4d2402de982d5ed3799ad124e0b"
+    },
+    {
+      "name": "guard_inventory_lifecycle_audit",
+      "arguments": "",
+      "sha256": "641d40332fc9ac8bcc0c2a49d5dd51e32d73546a447d122b550c8d38018d0893"
+    },
+    {
+      "name": "guard_inventory_lifecycle_authorization",
+      "arguments": "",
+      "sha256": "4d55e70a4bbc97d4e6abf20dcf36fb1ca936c8d0faf095963b325335d207d342"
+    },
+    {
+      "name": "guard_inventory_lifecycle_history_insert",
+      "arguments": "",
+      "sha256": "9c83741fdceaf768cec0fa61919bd2933e809efe98e02a1281e336be49571122"
+    },
+    {
+      "name": "guard_inventory_lifecycle_history_state",
+      "arguments": "",
+      "sha256": "d2f7b9ab5bd82797b497cbd5197a43d7fe5e548821660c2b779308f3277d461e"
+    },
+    {
+      "name": "guard_inventory_lifecycle_previous_state",
+      "arguments": "",
+      "sha256": "c3093b5d20f682f40cba6ac24e4a43938f5470f7b204d0e35a525ea5fcf3f595"
+    },
+    {
+      "name": "guard_inventory_lifecycle_revision",
+      "arguments": "",
+      "sha256": "a247ac4e87f745cf6b42849f8fdc3eca8e339402cabf2be943c75519497eeff0"
+    },
+    {
+      "name": "guard_inventory_material_profile_version_insert",
+      "arguments": "",
+      "sha256": "11da3bfe7b5e21f967a71d9b6b5325287d16db65a471e602d6505eb37a334073"
+    },
+    {
+      "name": "guard_inventory_material_profile_write",
+      "arguments": "",
+      "sha256": "e621733bb60ee5c59b26c5709d767fc00dd922b8ada48557b7fb638ff67fef81"
+    },
+    {
+      "name": "guard_inventory_operation_insert",
+      "arguments": "",
+      "sha256": "219d69959e509df7dfde3c4be9cbb7e08c066c6ee091322db7ad6aacc5c3cc77"
+    },
+    {
+      "name": "guard_inventory_operational_dependencies",
+      "arguments": "",
+      "sha256": "8a6581c84861b71e2e171f68d27f860c53f0b847d3cec9723ba3c6621fcf73ca"
+    },
+    {
+      "name": "guard_inventory_profile_publication_insert",
+      "arguments": "",
+      "sha256": "ab587eb2c9a8d32a4ef8606020c8a0f12effddecfdc282b1185f03ccd4876207"
+    },
+    {
+      "name": "guard_inventory_reference_retirement",
+      "arguments": "",
+      "sha256": "249fb8c1f2a4fbb3d01cbc1ed02dd149cb995b8678a728f4d38607148950e142"
+    },
+    {
+      "name": "guard_inventory_reference_sequence",
+      "arguments": "",
+      "sha256": "c02b2a57f0ee10960bb326acbcae4d41a580f07a55a5c3855db28539f11872d0"
+    },
+    {
+      "name": "guard_inventory_registration_insert",
+      "arguments": "",
+      "sha256": "64a3e3bb35192f7492d83cd9ae12f5fea07db085c7e345d58659578ffbfb5a49"
+    },
+    {
+      "name": "guard_inventory_registry_insert",
+      "arguments": "",
+      "sha256": "43df30d10d83d119fdb374a0516fa765efcc4cc5045339084c949d6c918326a3"
+    },
+    {
+      "name": "guard_inventory_request_identity",
+      "arguments": "",
+      "sha256": "205a469bc84cc6bf0489341b3fd08ccd6f2f4cc71c35ddc82152668e284639c2"
+    },
+    {
+      "name": "guard_inventory_reservation",
+      "arguments": "",
+      "sha256": "70370282b10f618c5237ac6701c2fd6472c3ab4fae56571d0985fcb35e3bcdea"
+    },
+    {
+      "name": "guard_inventory_retired_reference_reuse",
+      "arguments": "",
+      "sha256": "ee5cf92f56b27824d8494b31a45f36563174c5c0d422d92191efa508c4a8857d"
+    },
+    {
+      "name": "guard_inventory_shared_history_truncate",
+      "arguments": "",
+      "sha256": "4e87663500c7d477b50b8797343590abb132a7bd700bfab20c11d7779fb4022e"
+    },
+    {
+      "name": "guard_inventory_stock_write",
+      "arguments": "",
+      "sha256": "ec3787cb5f9f8550179b5300160794b33187094d53ae084d4b22bdee860fb4f5"
+    },
+    {
+      "name": "guard_project_material_issue_reversal",
+      "arguments": "",
+      "sha256": "a928dcf8eea9745e8a86a69914a794a3c34037d52de3662a7565decbbfe52050"
+    },
+    {
+      "name": "guard_project_material_return",
+      "arguments": "",
+      "sha256": "f7bd9c7e581c8690c090036a0ee9171ab9d355ef0c285c915c3e41708308302f"
+    },
+    {
+      "name": "guard_reserved_inventory_stock",
+      "arguments": "",
+      "sha256": "d73047d5091456f2d51e53af5cb9977dd62e09f90e0d2e5979b36bbb5585af7a"
+    },
+    {
+      "name": "guard_supplier_material_price_history",
+      "arguments": "",
+      "sha256": "f87ad0f7536d5e194db25f0e7629118d625d3cb9441507578356adc5bb68c34c"
+    },
+    {
+      "name": "initialize_inventory_workspace",
+      "arguments": "p_workspace_id uuid, p_actor_user_id uuid, p_session_id uuid",
+      "sha256": "59399f55a79147efd0140e95a93a34ed85782172717ee4cadefe40d98a200a2b"
+    },
+    {
+      "name": "inventory_configuration_table",
+      "arguments": "p_record_type text",
+      "sha256": "7b4631997bbb4f20eab16ea784f205ba7f92dcd6b8e08cc501688d7ba1e7bc67"
+    },
+    {
+      "name": "inventory_default_material_templates",
+      "arguments": "",
+      "sha256": "c1295fd625501de78c70e087cf10bf5e0bf5af4c5c36ea4997d147d83c74ce68"
+    },
+    {
+      "name": "inventory_numeric_to_rational",
+      "arguments": "p_value numeric",
+      "sha256": "74ef323d61afe89cd86cb994f83010587af70050519b87fe9abe06cb9306b544"
+    },
+    {
+      "name": "inventory_reservation_stock_lock",
+      "arguments": "w uuid, i uuid, l uuid",
+      "sha256": "8687009b7575275b52552ef45c4af1075a17e88b08c34c4fbe1428dfa6e4b4dc"
+    },
+    {
+      "name": "lock_inventory_lifecycle_record",
+      "arguments": "p_workspace_id uuid, p_record_type text, p_record_id uuid",
+      "sha256": "e3ee0aee4909ca78cf1dee6afb3c92ed04d3c81f660fa031b9cc26dd05d98144"
+    },
+    {
+      "name": "lock_inventory_permanent_identity",
+      "arguments": "p_workspace_id uuid, p_record_type text, p_record_id uuid",
+      "sha256": "d2d0f5f18feea46c0e2b5a621eede33fd20b0cebccb90c16d8414cd4cf10306c"
+    },
+    {
+      "name": "normalize_inventory_rational",
+      "arguments": "p_numerator numeric, p_denominator numeric",
+      "sha256": "807e91cf78308358b036fcb93659b56ba3e7e8b751598b7b4e550d8d89e6eb96"
+    },
+    {
+      "name": "normalize_inventory_reference",
+      "arguments": "p_reference text",
+      "sha256": "ca6254a734afb565331beecea2e764a8964cf8d951433dd95e76bd1148a07d27"
+    },
+    {
+      "name": "post_inventory_stock",
+      "arguments": "p_workspace_id uuid, p_actor_user_id uuid, p_session_id uuid, p_request_id uuid, p_item_id uuid, p_location_id uuid, p_lot_id uuid, p_kind text, p_amount numeric, p_reason text, p_supplier_name text, p_purchase_reference text, p_purchase_unit_cost numeric",
+      "sha256": "6533d567842cd8c2e875d7f0f38ac4a6b002e548b299593fdb67f913cbcc51a1"
+    },
+    {
+      "name": "publish_inventory_material_profile_version",
+      "arguments": "p_workspace_id uuid, p_actor_user_id uuid, p_session_id uuid, p_request_id uuid, p_profile_id uuid, p_expected_version integer, p_payload jsonb",
+      "sha256": "7b905a79a3d9ca5cf00c2863e72d490b8aebd3e70d7bbf9686815074c120e941"
+    },
+    {
+      "name": "register_inventory_item",
+      "arguments": "p_workspace_id uuid, p_actor_user_id uuid, p_session_id uuid, p_request_id uuid, p_payload jsonb",
+      "sha256": "990ea1b24b2183c4f8c0443537a52b3a64698be4b7c090bd9ab63b2340a15341"
+    },
+    {
+      "name": "reject_inventory_history_mutation",
+      "arguments": "",
+      "sha256": "8d3757a43efce4e4468f0e1b4327efea0f72fbce37e6f0f2a9dd7c1351740231"
+    },
+    {
+      "name": "reject_project_material_issue_mutation",
+      "arguments": "",
+      "sha256": "11206dcf67dd885be034e0f6d0dd7fc30589c40365b7827406113d7498d900cf"
+    },
+    {
+      "name": "reject_project_material_return_mutation",
+      "arguments": "",
+      "sha256": "2bb805ec527267dcf57d1d555e7c6d4863bae0f193b56b34fbac6264bea4d63a"
+    },
+    {
+      "name": "require_inventory_lifecycle_authorization",
+      "arguments": "p_workspace_id uuid, p_record_type text, p_record_id uuid, p_previous_status text, p_resulting_status text",
+      "sha256": "7fd1cdfcdc92debd49b9712c889b27eacf77e96ad8c2f36b3544cf411de1b665"
+    },
+    {
+      "name": "reserve_inventory_registration_request",
+      "arguments": "",
+      "sha256": "f9224daad5ca76c611fe933b156dd3dfba1b3eb6589fa51c864e671f286c59a4"
+    },
+    {
+      "name": "restore_inventory_record",
+      "arguments": "p_workspace_id uuid, p_actor_user_id uuid, p_session_id uuid, p_request_id uuid, p_record_type text, p_record_id uuid, p_reason text, p_expected_revision bigint",
+      "sha256": "24f08307e9c730c99d0edfa852cf84d95bce3d76924820edbf7bb0346889ab22"
+    },
+    {
+      "name": "retire_inventory_item_reference",
+      "arguments": "",
+      "sha256": "066a11af0d17a41a1308fcf9ec5aa93825929226d8df7cd36a9af86b9f4b2002"
+    },
+    {
+      "name": "reverse_inventory_stock",
+      "arguments": "p_workspace_id uuid, p_actor_user_id uuid, p_session_id uuid, p_request_id uuid, p_original_movement_id uuid, p_original_transfer_id uuid, p_reason text",
+      "sha256": "6d96ab63cd30e84a8b3b1f7d77374315157817fe725ca35e39f30485ed98ce16"
+    },
+    {
+      "name": "round_inventory_rational",
+      "arguments": "p_numerator numeric, p_denominator numeric, p_decimal_places integer",
+      "sha256": "70686c75419f2692aa522be8cc806ad1f4f4d54c6814ec9f655bd55b274b4fdc"
+    },
+    {
+      "name": "transfer_inventory_stock",
+      "arguments": "p_workspace_id uuid, p_actor_user_id uuid, p_session_id uuid, p_request_id uuid, p_item_id uuid, p_source_location_id uuid, p_destination_location_id uuid, p_lot_id uuid, p_amount numeric, p_reason text",
+      "sha256": "faf34f319dd51d27ee0819dd148fad63db30a07b422960b1585b068ed8c2221a"
+    },
+    {
+      "name": "update_inventory_configuration",
+      "arguments": "p_workspace_id uuid, p_actor_user_id uuid, p_session_id uuid, p_request_id uuid, p_record_type text, p_record_id uuid, p_expected_revision bigint, p_expected_lifecycle_revision bigint, p_payload jsonb",
+      "sha256": "7d606edd146eb13f378f9a35d24139ac11b34f3d92812b29e9c995418bc9fd72"
+    },
+    {
+      "name": "validate_inventory_archive_dependencies",
+      "arguments": "p_workspace_id uuid, p_record_type text, p_record_id uuid",
+      "sha256": "1092d7eeae2a30f48472d339d7e9ceffd1715bfa7e18e3210b11bbe0dc15e4c1"
+    },
+    {
+      "name": "validate_inventory_configuration_change",
+      "arguments": "p_workspace_id uuid, p_record_type text, p_record_id uuid, p_previous jsonb, p_resulting jsonb",
+      "sha256": "08fecbb0f746a6efbb8e23e33ba3777bc0462c88166e569be87c202f21745615"
+    },
+    {
+      "name": "validate_inventory_configuration_payload",
+      "arguments": "p_record_type text, p_operation_kind text, p_payload jsonb",
+      "sha256": "df127af1a86626fc4ff2b26b6d465ab64ec94eb4c8f3f26d3eaba1719d451dbe"
+    },
+    {
+      "name": "validate_inventory_delete_dependencies",
+      "arguments": "p_workspace_id uuid, p_record_type text, p_record_id uuid",
+      "sha256": "e993c167fd6465a58a3064edae6a1c8946082dfaac6477bd91a023ecf32fa289"
+    },
+    {
+      "name": "validate_inventory_initialization_cleanup",
+      "arguments": "",
+      "sha256": "82361a25d3bb64b1faccd83cccbf14a26c36b11214c91e0214984ceb02604942"
+    },
+    {
+      "name": "validate_inventory_initialization_retention",
+      "arguments": "p_workspace_id uuid, p_record_id uuid",
+      "sha256": "39edfa4d8eca360c101cd72d9de24b3c604c26647c86a9ee79b777b261296b29"
+    },
+    {
+      "name": "validate_inventory_lifecycle_cleanup",
+      "arguments": "",
+      "sha256": "88c961892deba11278f1abe3a0bd8722fa67bdf479931340efad36fff0b68630"
+    },
+    {
+      "name": "validate_inventory_lifecycle_final_integrity",
+      "arguments": "",
+      "sha256": "d84d4a25ba25bcb2bac1d3fc115668ee0e65e39783d1a191ec95aff893657db2"
+    },
+    {
+      "name": "validate_inventory_lifecycle_transition",
+      "arguments": "p_previous_status text, p_operation_kind text",
+      "sha256": "541c9b1e2321631c97607a2d4ee7392d1ccf7b70d75514f9b4c337c6f415cf2d"
+    },
+    {
+      "name": "validate_inventory_measurements",
+      "arguments": "p_workspace_id uuid, p_profile_id uuid, p_profile_version integer, p_category_id uuid, p_unit_id uuid, p_dimensions jsonb, p_pieces integer",
+      "sha256": "312c72bb02039d9cdb64787fc3aab5d6cea979bad08650cea14d91b50b4791d9"
+    },
+    {
+      "name": "validate_inventory_profile_authorization_cleanup",
+      "arguments": "",
+      "sha256": "751fc2da2b70c681c3b390606b869c4c3a61192917ef3a775c69e64d2ff65893"
+    },
+    {
+      "name": "validate_inventory_profile_definition",
+      "arguments": "p_profile_name text, p_category_id uuid, p_output_unit_id uuid, p_description text, p_field_definitions jsonb, p_formula text",
+      "sha256": "37d91cfec8be781281e0883702a1b2a5b384ba0f754a32bbe73fd1a1ac2fa240"
+    },
+    {
+      "name": "validate_inventory_profile_dependencies",
+      "arguments": "p_workspace_id uuid, p_category_id uuid, p_output_unit_id uuid",
+      "sha256": "4908addaf8a4373204e49c328b3a7f45252052bc0420131e26143c11b2450795"
+    },
+    {
+      "name": "validate_inventory_registration_cleanup",
+      "arguments": "",
+      "sha256": "527daaae521fc74b95b06546eab714dfa5a6b47435d26612a5078a21d85db97a"
+    },
+    {
+      "name": "validate_inventory_registration_relationship",
+      "arguments": "",
+      "sha256": "f6724e09caf0bde080a03d2b6f8668b0963e5a2c70257f06102fd99674c5a2e8"
+    },
+    {
+      "name": "validate_inventory_registry_relationship",
+      "arguments": "",
+      "sha256": "41a6b26dca49c8de566ee16a53a6eba807ec13946b2857a479296e7af9269405"
+    },
+    {
+      "name": "validate_inventory_restore_dependencies",
+      "arguments": "p_workspace_id uuid, p_record_type text, p_record_id uuid",
+      "sha256": "767870a7e7d6cf254525336f1b83b0b0d4cbb4263b8a4f32a7969d16873dd679"
+    },
+    {
+      "name": "validate_inventory_reversal_relationship",
+      "arguments": "",
+      "sha256": "a765498095dc52999949d9888e3221fb80d7f6d75a376154e1941a406e89990a"
+    },
+    {
+      "name": "validate_inventory_transfer_relationship",
+      "arguments": "",
+      "sha256": "834372b423ae696c3410859f6653e902284a8285fd84913521da12d41c0d2284"
+    },
+    {
+      "name": "verify_inventory_lifecycle_reference_retirement",
+      "arguments": "",
+      "sha256": "66066083b239983f099f346d8fe28168310680602de268ee2b9192e38c42d33d"
+    },
+    {
+      "name": "verify_inventory_lifecycle_state",
+      "arguments": "p_workspace_id uuid, p_record_type text, p_record_id uuid, p_expected_status text, p_expected_timestamp timestamp with time zone",
+      "sha256": "3c9da795760d5d99748e83e26ddd31ff4bffec7b73bbaba2ef97f30479d51e06"
+    },
+    {
+      "name": "verify_project_material_issue",
+      "arguments": "",
+      "sha256": "b5fa1c0885a37cff8859628869f6c4436a317c96a2a9d31e7ad34536afae4aa4"
+    }
+  ]
+}

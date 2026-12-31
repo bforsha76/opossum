@@ -1,0 +1,724 @@
+{
+  "sqlSha256": "f00037d907dfa2e9916fed619bca6df3fc5c520ef8c42d058cdc1ad9915781b0",
+  "tables": {
+    "finance_valuation_policies": {
+      "columns": {
+        "workspace_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "policy_version": {
+          "type": "integer",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "valuation_method": {
+          "type": "text",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "currency_code": {
+          "type": "text",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "status": {
+          "type": "text",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "approved_by": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "recorded_at": {
+          "type": "timestamptz",
+          "required": false,
+          "nullable": false,
+          "generated": false
+        },
+        "activation_at": {
+          "type": "timestamptz",
+          "required": false,
+          "nullable": true,
+          "generated": false
+        },
+        "opening_snapshot_sha256": {
+          "type": "text",
+          "required": false,
+          "nullable": true,
+          "generated": false
+        }
+      },
+      "primaryKey": [
+        "workspace_id",
+        "policy_version"
+      ]
+    },
+    "finance_material_cost_origins": {
+      "columns": {
+        "workspace_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "origin_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "policy_version": {
+          "type": "integer",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "item_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "unit_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "origin_balance_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "origin_location_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "origin_kind": {
+          "type": "text",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "source_movement_id": {
+          "type": "uuid",
+          "required": false,
+          "nullable": true,
+          "generated": false
+        },
+        "originating_quantity": {
+          "type": "numeric(20,6)",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "unit_rate_usd": {
+          "type": "numeric(20,6)",
+          "required": false,
+          "nullable": true,
+          "generated": false
+        },
+        "rate_basis": {
+          "type": "text",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "effective_at": {
+          "type": "timestamptz",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "recorded_at": {
+          "type": "timestamptz",
+          "required": false,
+          "nullable": false,
+          "generated": false
+        },
+        "actor_user_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "source_sha256": {
+          "type": "text",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        }
+      },
+      "primaryKey": [
+        "workspace_id",
+        "origin_id"
+      ]
+    },
+    "finance_material_cost_events": {
+      "columns": {
+        "workspace_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "event_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "policy_version": {
+          "type": "integer",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "origin_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "item_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "unit_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "balance_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "location_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "operation_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "slice_ordinal": {
+          "type": "integer",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "source_movement_id": {
+          "type": "uuid",
+          "required": false,
+          "nullable": true,
+          "generated": false
+        },
+        "source_request_id": {
+          "type": "uuid",
+          "required": false,
+          "nullable": true,
+          "generated": false
+        },
+        "event_kind": {
+          "type": "text",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "quantity_delta": {
+          "type": "numeric(20,6)",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "effective_at": {
+          "type": "timestamptz",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "recorded_at": {
+          "type": "timestamptz",
+          "required": false,
+          "nullable": false,
+          "generated": false
+        },
+        "actor_user_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "source_sha256": {
+          "type": "text",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        }
+      },
+      "primaryKey": [
+        "workspace_id",
+        "event_id"
+      ]
+    },
+    "finance_material_issue_cost_slices": {
+      "columns": {
+        "workspace_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "issue_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "slice_ordinal": {
+          "type": "integer",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "event_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "policy_version": {
+          "type": "integer",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "origin_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "item_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "unit_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "quantity": {
+          "type": "numeric(20,6)",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        }
+      },
+      "primaryKey": [
+        "workspace_id",
+        "issue_id",
+        "slice_ordinal"
+      ]
+    },
+    "finance_material_return_cost_slices": {
+      "columns": {
+        "workspace_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "return_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "slice_ordinal": {
+          "type": "integer",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "original_issue_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "original_slice_ordinal": {
+          "type": "integer",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "event_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "policy_version": {
+          "type": "integer",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "origin_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "item_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "unit_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "quantity": {
+          "type": "numeric(20,6)",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        }
+      },
+      "primaryKey": [
+        "workspace_id",
+        "return_id",
+        "slice_ordinal"
+      ]
+    },
+    "finance_purchase_allocation_versions": {
+      "columns": {
+        "workspace_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "order_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "item_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "allocation_version": {
+          "type": "integer",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "previous_version": {
+          "type": "integer",
+          "required": false,
+          "nullable": true,
+          "generated": false
+        },
+        "unit_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "attribution_mode": {
+          "type": "text",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "header_project_id": {
+          "type": "uuid",
+          "required": false,
+          "nullable": true,
+          "generated": false
+        },
+        "ordered_quantity": {
+          "type": "numeric(20,6)",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "unit_cost_usd": {
+          "type": "numeric(14,2)",
+          "required": false,
+          "nullable": true,
+          "generated": false
+        },
+        "currency_code": {
+          "type": "text",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "settled_line_usd": {
+          "type": "numeric(38,2)",
+          "required": false,
+          "nullable": true,
+          "generated": true
+        },
+        "approved_by": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "approved_at": {
+          "type": "timestamptz",
+          "required": false,
+          "nullable": false,
+          "generated": false
+        },
+        "revision_reason": {
+          "type": "text",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "source_sha256": {
+          "type": "text",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        }
+      },
+      "primaryKey": [
+        "workspace_id",
+        "order_id",
+        "item_id",
+        "allocation_version"
+      ]
+    },
+    "finance_purchase_allocation_lines": {
+      "columns": {
+        "workspace_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "order_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "item_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "allocation_version": {
+          "type": "integer",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "allocation_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "unit_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "allocation_kind": {
+          "type": "text",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "project_id": {
+          "type": "uuid",
+          "required": false,
+          "nullable": true,
+          "generated": false
+        },
+        "allocated_quantity": {
+          "type": "numeric(20,6)",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "settled_share_usd": {
+          "type": "numeric(38,2)",
+          "required": false,
+          "nullable": true,
+          "generated": false
+        }
+      },
+      "primaryKey": [
+        "workspace_id",
+        "order_id",
+        "item_id",
+        "allocation_version",
+        "allocation_id"
+      ]
+    },
+    "finance_purchase_allocation_events": {
+      "columns": {
+        "workspace_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "event_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "order_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "item_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "allocation_version": {
+          "type": "integer",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "allocation_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "unit_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "operation_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "slice_ordinal": {
+          "type": "integer",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "event_kind": {
+          "type": "text",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "quantity": {
+          "type": "numeric(20,6)",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "source_receipt_id": {
+          "type": "uuid",
+          "required": false,
+          "nullable": true,
+          "generated": false
+        },
+        "source_reservation_id": {
+          "type": "uuid",
+          "required": false,
+          "nullable": true,
+          "generated": false
+        },
+        "source_issue_id": {
+          "type": "uuid",
+          "required": false,
+          "nullable": true,
+          "generated": false
+        },
+        "source_return_id": {
+          "type": "uuid",
+          "required": false,
+          "nullable": true,
+          "generated": false
+        },
+        "actor_user_id": {
+          "type": "uuid",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "effective_at": {
+          "type": "timestamptz",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        },
+        "recorded_at": {
+          "type": "timestamptz",
+          "required": false,
+          "nullable": false,
+          "generated": false
+        },
+        "source_sha256": {
+          "type": "text",
+          "required": true,
+          "nullable": false,
+          "generated": false
+        }
+      },
+      "primaryKey": [
+        "workspace_id",
+        "event_id"
+      ]
+    }
+  }
+}

@@ -1,0 +1,201 @@
+{
+  "baseline": {
+    "branch": "review/allocation-start",
+    "head": "f63d79a74bce8bcd455138bfff175f59e91c5935"
+  },
+  "sourceEvidence": "FIN.2D.1 captured catalog, not live query execution",
+  "queries": [
+    {
+      "query": "registry",
+      "relation": "inventory_request_registry",
+      "columns": [
+        "operation_id",
+        "operation_type",
+        "request_id",
+        "workspace_id"
+      ],
+      "sha256": "5a3714bc9b999550f52ba279247350d8a6b19edae2d6e11873e874cf0ac5ed71"
+    },
+    {
+      "query": "movement",
+      "relation": "inventory_stock_movements",
+      "columns": [
+        "actor_user_id",
+        "balance_id",
+        "created_at",
+        "id",
+        "item_id",
+        "kind",
+        "location_id",
+        "purchase_currency_code",
+        "purchase_unit_cost",
+        "quantity_after",
+        "quantity_before",
+        "quantity_change",
+        "request_id",
+        "unit_id",
+        "workspace_id"
+      ],
+      "sha256": "c01a5461dcf62cbc6e274a613fc13efe6d86bdaade6f55b186f1d9b6b40e0ec6"
+    },
+    {
+      "query": "balance",
+      "relation": "inventory_stock_balances",
+      "columns": [
+        "id",
+        "item_id",
+        "location_id",
+        "lot_id",
+        "unit_id",
+        "workspace_id"
+      ],
+      "sha256": "2ddaea45a4316862f6572cfa412a82bdc509b8464e692bd5b8aff1f53ca4a8b3"
+    },
+    {
+      "query": "transfer",
+      "relation": "inventory_stock_transfers",
+      "columns": [
+        "actor_user_id",
+        "created_at",
+        "destination_location_id",
+        "id",
+        "incoming_movement_id",
+        "item_id",
+        "lot_id",
+        "outgoing_movement_id",
+        "quantity",
+        "request_id",
+        "source_location_id",
+        "unit_id",
+        "workspace_id"
+      ],
+      "sha256": "e409eb7a2bcfaf69a6c9362a776ed7989bfd7fd092a9a7003ff78129a6449d20"
+    },
+    {
+      "query": "issues",
+      "relation": "project_material_issues",
+      "columns": [
+        "id",
+        "movement_id",
+        "quantity",
+        "reservation_id",
+        "workspace_id"
+      ],
+      "sha256": "3c833de4a2dd5b58c3cdfb95dd704c8c4ae7e5fa15d18cc0da19e422aa5484bb"
+    },
+    {
+      "query": "issue",
+      "relation": "project_material_issues",
+      "columns": [
+        "id",
+        "movement_id",
+        "quantity",
+        "reservation_id",
+        "workspace_id"
+      ],
+      "sha256": "625586c9ecb7e2e3399c3e9340f5f505990aacb62c51bc32712971b4536cf97c"
+    },
+    {
+      "query": "returns",
+      "relation": "project_material_returns",
+      "columns": [
+        "id",
+        "issue_id",
+        "movement_id",
+        "quantity",
+        "restock_reservation_id",
+        "workspace_id"
+      ],
+      "sha256": "e682903e824681001a5f64ff669ab74d082c75175b109e38d14c1830b2392722"
+    },
+    {
+      "query": "receipts",
+      "relation": "purchase_order_receipts",
+      "columns": [
+        "id",
+        "item_id",
+        "location_id",
+        "movement_id",
+        "order_id",
+        "project_reservation_id",
+        "quantity",
+        "received_by",
+        "workspace_id"
+      ],
+      "sha256": "f8ecd5cca2b4c6086368c3c0245ad98199231c553b2c1ea3241e0f26c53998db"
+    },
+    {
+      "query": "registrations",
+      "relation": "inventory_item_registrations",
+      "columns": [
+        "id",
+        "opening_movement_id",
+        "workspace_id"
+      ],
+      "sha256": "5ec2b8c7bfad51bfed488b0356b100b967e3b7836242f13fb834c4abe181cca9"
+    },
+    {
+      "query": "transferLinks",
+      "relation": "inventory_stock_transfers",
+      "columns": [
+        "id",
+        "incoming_movement_id",
+        "outgoing_movement_id",
+        "workspace_id"
+      ],
+      "sha256": "f5b0f31c4ca6d70c2474bf1e94e5ba056f85e80742ecb31e230a0796958790b1"
+    },
+    {
+      "query": "reversalLinks",
+      "relation": "inventory_stock_reversals",
+      "columns": [
+        "id",
+        "reversal_incoming_movement_id",
+        "reversal_movement_id",
+        "reversal_outgoing_movement_id",
+        "workspace_id"
+      ],
+      "sha256": "8039c42c8fb065705235530a42cfccab9645734120042effd70cb1ed42311e9f"
+    },
+    {
+      "query": "reservation",
+      "relation": "project_material_reservations",
+      "columns": [
+        "id",
+        "item_id",
+        "location_id",
+        "project_id",
+        "quantity",
+        "workspace_id"
+      ],
+      "sha256": "a2d951362f5d999016d60b6f4b3cf499f2369dd4bb4adf718240391f0429e6ad"
+    },
+    {
+      "query": "order",
+      "relation": "purchase_orders",
+      "columns": [
+        "id",
+        "project_id",
+        "status",
+        "workspace_id"
+      ],
+      "sha256": "97b94d9fa8d06f9cff0b86e9fe92b92a41e06cfc4bb8dddc277b76b39fff9089"
+    },
+    {
+      "query": "line",
+      "relation": "purchase_order_lines",
+      "columns": [
+        "item_id",
+        "order_id",
+        "ordered_quantity",
+        "received_quantity",
+        "unit_cost",
+        "unit_id",
+        "workspace_id"
+      ],
+      "sha256": "125139b75393ec67cb9768527e27413a4dd760b14f9a359d1e9e6bebef4c6efe"
+    }
+  ],
+  "isolationTarget": "opossum_fin_rehearsal_[0-9a-f]{12}",
+  "activation": "BLOCKED"
+}
