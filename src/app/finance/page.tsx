@@ -2,6 +2,7 @@
 
 import {useEffect,useRef,useState} from "react";
 import Link from "next/link";
+import ProjectPerformancePanel from "@/components/finance/ProjectPerformancePanel";
 import {ModulePage,ModuleHeader,MetricCard,Panel,StatusBadge,ActionButton,ProgressBar} from "@/components/ui/OpossumUI";
 import {getModuleDefinition} from "@/lib/config/modules";
 import {readWorkspaceInfo} from "@/lib/authorization/workspaceClient";
@@ -53,7 +54,7 @@ function Loaded({overview,workspaceName}:{overview:Overview;workspaceName:string
    <MetricCard label="Active Project Value" value={<MetricValue metric={activeProjectValue}/>} detail={metricDetail(activeProjectValue)} color={accent}/>
    <MetricCard label="Open Purchase Commitments" value={<MetricValue metric={openPurchaseCommitment}/>} detail={metricDetail(openPurchaseCommitment)} color="#F2B86B"/>
    <MetricCard label="Cash Position" value={<span className="text-xl text-[#91ACC5]">Unavailable</span>} detail="No authorized cash source" color="#91ACC5"/>
-   <MetricCard label="Project Profitability" value={<span className="text-xl text-[#91ACC5]">Unavailable</span>} detail="Cost and estimate integration pending" color="#91ACC5"/>
+   <MetricCard label="Project Profitability" value={<span className="text-xl text-[#91ACC5]">Unavailable</span>} detail="Complete comparable costs unavailable" color="#91ACC5"/>
   </div>
   <div className="grid gap-5 xl:grid-cols-2">
    <Panel title="Operational Financial Overview" description="Source-based values, not recognized revenue or accounts payable.">
@@ -69,7 +70,7 @@ function Loaded({overview,workspaceName}:{overview:Overview;workspaceName:string
       <p className="mt-3 text-sm text-[#A7C4DC]">Posting is disabled. Inventory valuation, allocated purchasing costs and actual financial costs are not yet available.</p>
      </div>
      <UnavailableCard label="Operating Budgets" reason="Verified financial budget source not established."/>
-     <UnavailableCard label="Actual Project Costs" reason="Material valuation and reviewed labor integration pending."/>
+     <UnavailableCard label="Actual Project Costs" reason="See Project Performance for recorded material and reviewed labor costs; total actual costs remain unavailable."/>
     </div>
    </Panel>
   </div>
@@ -90,6 +91,7 @@ const messages:Record<Exclude<FinanceState["kind"],"ready">,{title:string;detail
 };
 export default function FinancePage(){
  const [state,setState]=useState<FinanceState>({kind:"loading"});
+ const [view,setView]=useState<"overview"|"projects">("overview");
  const refresh=useRef<()=>void>(()=>{});
  useEffect(()=>{
   const loader=createFinanceLoader(signal=>loadFinance({readWorkspaceInfo,send:(...args)=>fetch(...args)},signal),setState);
@@ -110,7 +112,12 @@ export default function FinancePage(){
  },[]);
  return <ModulePage>
   <ModuleHeader module={definition} actions={<ActionButton variant="primary" onClick={()=>refresh.current()} disabled={state.kind==="loading"}>Refresh Finance</ActionButton>}/>
-  {state.kind==="ready"?<Loaded overview={state.overview} workspaceName={state.workspaceName}/>:<Panel title={messages[state.kind].title}>
+  {state.kind==="ready"?<>
+   <nav aria-label="Finance views" className="flex flex-wrap gap-2 border-b border-[#315574] pb-3">
+    {([["overview","Overview"],["projects","Project Performance"]] as const).map(([k,name])=><button key={k} type="button" aria-pressed={view===k} onClick={()=>setView(k)} className="rounded-lg border px-4 py-2 text-sm font-semibold" style={{borderColor:view===k?accent:"#315574",background:view===k?"#123A35":"#08182B",color:view===k?accent:"#A7C4DC"}}>{name}</button>)}
+   </nav>
+   {view==="overview"?<Loaded overview={state.overview} workspaceName={state.workspaceName}/>:<ProjectPerformancePanel key={state.overview.workspaceId} workspaceId={state.overview.workspaceId} workspaceName={state.workspaceName} accent={accent}/>}
+  </>:<Panel title={messages[state.kind].title}>
    <div role={state.kind==="error"||state.kind==="forbidden"?"alert":"status"} aria-live="polite" className="space-y-4">
     <p className="text-sm text-[#A7C4DC]">{messages[state.kind].detail}</p>
     {state.kind==="signedOut"?<Link href="/login" className="text-sm font-semibold underline" style={{color:accent}}>Sign in</Link>:state.kind==="noWorkspace"||state.kind==="bindingRequired"||state.kind==="workspaceChanged"?<Link href="/" className="text-sm font-semibold underline" style={{color:accent}}>Return to Core</Link>:null}

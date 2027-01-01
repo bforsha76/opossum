@@ -1,5 +1,7 @@
-import {FinanceReadError,uuid,type Overview} from "./contracts";
+import {FinanceReadError,decodeFoundation,uuid,type Overview} from "./contracts";
 import {readOverview,type FinanceReadClient} from "./readOverview";
+import {FOUNDATION_SQL} from "./queries";
+import {readProjectRegister,readProjectDetail,PerformanceReadError,type RegisterRequest} from "./readProjectPerformance";
 
 const authorized: unique symbol = Symbol("finance-authorized");
 export type AuthorizedFinanceScope=Readonly<{workspaceId:string;role:"owner"|"admin";[authorized]:true}>;
@@ -34,7 +36,7 @@ async function transaction<T>(deps:ReadDependencies,fn:(c:ReadConnection)=>Promi
     return await fn(c);
   }catch(e){
     if(!started)destroy=true;
-    if(e instanceof FinanceAccessError||e instanceof FinanceReadError)throw e;
+    if(e instanceof FinanceAccessError||e instanceof FinanceReadError||e instanceof PerformanceReadError)throw e;
     throw new FinanceReadError("SOURCE_UNAVAILABLE");
   }finally{
     if(started){
@@ -75,4 +77,36 @@ export async function authorizedOverview(deps:ReadDependencies,hash:string,works
     if(fresh.scope.role!==first.identity.scope.role)throw new FinanceAccessError("FINANCE_FORBIDDEN");
   });
   return first.overview;
+}
+
+
+// FIN.4D: the existing private authentication/transaction boundary is reused.
+// No client-supplied role or workspace binding is accepted.
+async function assertInactiveFoundation(c:ReadConnection):Promise<void>{
+  const r=await c.query(FOUNDATION_SQL,[]);
+  if(!r||!Array.isArray(r.rows)||r.rows.length!==1)throw new FinanceReadError("INVALID_SOURCE_RESULT");
+  if(decodeFoundation(r.rows[0]).state!=="installed_inactive")throw new FinanceReadError("INCONSISTENT_FOUNDATION");
+}
+async function authorizedProjectRead<T>(deps:ReadDependencies,hash:string,workspaceId:string,load:(c:ReadConnection,s:AuthorizedFinanceScope)=>Promise<T>):Promise<T>{
+  if(typeof hash!=="string"||!/^[a-f0-9]{64}$/.test(hash))throw new FinanceAccessError("AUTH_REQUIRED");
+  if(!uuid(workspaceId)||workspaceId!==workspaceId.toLowerCase())throw new FinanceReadError("READ_CONTEXT_REQUIRED");
+  const first=await transaction(deps,async c=>{
+    const identity=await authorize(c,deps,hash,workspaceId);
+    await assertInactiveFoundation(c);
+    const result=await load(c,identity.scope);
+    return {identity,result};
+  });
+  await transaction(deps,async c=>{
+    const fresh=await authorize(c,deps,hash,workspaceId);
+    if(fresh.sessionId!==first.identity.sessionId||fresh.userId!==first.identity.userId)throw new FinanceAccessError("AUTH_REQUIRED");
+    if(fresh.scope.role!==first.identity.scope.role)throw new FinanceAccessError("FINANCE_FORBIDDEN");
+    await assertInactiveFoundation(c);
+  });
+  return first.result;
+}
+export async function authorizedProjectRegister(deps:ReadDependencies,hash:string,workspaceId:string,req:RegisterRequest){
+  return authorizedProjectRead(deps,hash,workspaceId,(c,s)=>readProjectRegister(c,s,req));
+}
+export async function authorizedProjectDetail(deps:ReadDependencies,hash:string,workspaceId:string,projectId:string){
+  return authorizedProjectRead(deps,hash,workspaceId,(c,s)=>readProjectDetail(c,s,projectId));
 }
