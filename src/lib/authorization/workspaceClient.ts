@@ -1,3 +1,5 @@
+import {notifyWorkspaceSelection} from "./workspaceSelectionEvents";
+
 type Workspace = {id:string; name:string; role:string};
 export type WorkspaceInfo = {
   userId:string; workspaces:Workspace[]; current:Workspace|null;
@@ -65,7 +67,13 @@ export function createWorkspaceClient(
     },signal);
   }
   function action(body:object){
-    return run(()=>post(body));
+    const kind=(body as {action?:unknown}).action;
+    if(kind!=="select"&&kind!=="create")return run(()=>post(body));
+    return run(async()=>{
+      notifyWorkspaceSelection("changing");
+      try{return await post(body);}
+      finally{notifyWorkspaceSelection("changed");}
+    });
   }
   return {readWorkspaceInfo,action};
 }

@@ -106,10 +106,10 @@ export const OPOSSUM_MODULES: readonly ModuleDefinition[] = [
     name: "Finance",
     code: "08",
     href: "/finance",
-    description: "Financial management, cash flow, budgets, profitability and financial intelligence.",
+    description: "Operational financial visibility, project values, purchasing commitments and financial intelligence.",
     color: "#10B981",
     symbol: "FI",
-    status: "Interactive preview",
+    status: "In development",
   },
   {
     key: "people",
