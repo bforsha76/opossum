@@ -3,6 +3,7 @@
 import {useEffect,useRef,useState} from "react";
 import Link from "next/link";
 import ProjectPerformancePanel from "@/components/finance/ProjectPerformancePanel";
+import FinancialPlanningPanel from "@/components/finance/FinancialPlanningPanel";
 import {ModulePage,ModuleHeader,MetricCard,Panel,StatusBadge,ActionButton,ProgressBar} from "@/components/ui/OpossumUI";
 import {getModuleDefinition} from "@/lib/config/modules";
 import {readWorkspaceInfo} from "@/lib/authorization/workspaceClient";
@@ -91,7 +92,8 @@ const messages:Record<Exclude<FinanceState["kind"],"ready">,{title:string;detail
 };
 export default function FinancePage(){
  const [state,setState]=useState<FinanceState>({kind:"loading"});
- const [view,setView]=useState<"overview"|"projects">("overview");
+ const [view,setView]=useState<"overview"|"projects"|"planning">("overview");
+ const viewRef=useRef<"overview"|"projects"|"planning">("overview");
  const refresh=useRef<()=>void>(()=>{});
  useEffect(()=>{
   const loader=createFinanceLoader(signal=>loadFinance({readWorkspaceInfo,send:(...args)=>fetch(...args)},signal),setState);
@@ -106,7 +108,7 @@ export default function FinancePage(){
   const pageShow=()=>{focused=true;pending=false;visible=!document.hidden;reload()};
   window.addEventListener("blur",blur);window.addEventListener("focus",focus);document.addEventListener("visibilitychange",visibility);
   window.addEventListener("pagehide",pageHide);window.addEventListener("pageshow",pageShow);
-  const timer=window.setInterval(reload,60000);
+  const timer=window.setInterval(()=>{if(viewRef.current!=="planning")reload()},60000);
   reload();
   return ()=>{loader.dispose();refresh.current=()=>{};unsubscribe();window.clearInterval(timer);window.removeEventListener("blur",blur);window.removeEventListener("focus",focus);document.removeEventListener("visibilitychange",visibility);window.removeEventListener("pagehide",pageHide);window.removeEventListener("pageshow",pageShow)};
  },[]);
@@ -114,9 +116,9 @@ export default function FinancePage(){
   <ModuleHeader module={definition} actions={<ActionButton variant="primary" onClick={()=>refresh.current()} disabled={state.kind==="loading"}>Refresh Finance</ActionButton>}/>
   {state.kind==="ready"?<>
    <nav aria-label="Finance views" className="flex flex-wrap gap-2 border-b border-[#315574] pb-3">
-    {([["overview","Overview"],["projects","Project Performance"]] as const).map(([k,name])=><button key={k} type="button" aria-pressed={view===k} onClick={()=>setView(k)} className="rounded-lg border px-4 py-2 text-sm font-semibold" style={{borderColor:view===k?accent:"#315574",background:view===k?"#123A35":"#08182B",color:view===k?accent:"#A7C4DC"}}>{name}</button>)}
+    {([["overview","Overview"],["projects","Project Performance"],["planning","Planning & Forecasting"]] as const).map(([k,name])=><button key={k} type="button" aria-pressed={view===k} onClick={()=>{viewRef.current=k;setView(k)}} className="rounded-lg border px-4 py-2 text-sm font-semibold" style={{borderColor:view===k?accent:"#315574",background:view===k?"#123A35":"#08182B",color:view===k?accent:"#A7C4DC"}}>{name}</button>)}
    </nav>
-   {view==="overview"?<Loaded overview={state.overview} workspaceName={state.workspaceName}/>:<ProjectPerformancePanel key={state.overview.workspaceId} workspaceId={state.overview.workspaceId} workspaceName={state.workspaceName} accent={accent}/>}
+   {view==="overview"?<Loaded overview={state.overview} workspaceName={state.workspaceName}/>:view==="projects"?<ProjectPerformancePanel key={state.overview.workspaceId} workspaceId={state.overview.workspaceId} workspaceName={state.workspaceName} accent={accent}/>:<FinancialPlanningPanel key={state.overview.workspaceId} workspaceId={state.overview.workspaceId} workspaceName={state.workspaceName} accent={accent}/>}
   </>:<Panel title={messages[state.kind].title}>
    <div role={state.kind==="error"||state.kind==="forbidden"?"alert":"status"} aria-live="polite" className="space-y-4">
     <p className="text-sm text-[#A7C4DC]">{messages[state.kind].detail}</p>

@@ -3,6 +3,9 @@ import {readOverview,type FinanceReadClient} from "./readOverview";
 import {FOUNDATION_SQL} from "./queries";
 import {readProjectRegister,readProjectDetail,PerformanceReadError,type RegisterRequest} from "./readProjectPerformance";
 
+import {createFinancialPlanningService,PlanningServiceError} from "./financialPlanningService";
+import {PlanningContractError} from "./financialPlanning";
+
 const authorized: unique symbol = Symbol("finance-authorized");
 export type AuthorizedFinanceScope=Readonly<{workspaceId:string;role:"owner"|"admin";[authorized]:true}>;
 export type AccessCode="AUTH_REQUIRED"|"WORKSPACE_BIND_REQUIRED"|"FINANCE_FORBIDDEN"|"WORKSPACE_MISMATCH";
@@ -36,7 +39,7 @@ async function transaction<T>(deps:ReadDependencies,fn:(c:ReadConnection)=>Promi
     return await fn(c);
   }catch(e){
     if(!started)destroy=true;
-    if(e instanceof FinanceAccessError||e instanceof FinanceReadError||e instanceof PerformanceReadError)throw e;
+    if(e instanceof FinanceAccessError||e instanceof FinanceReadError||e instanceof PerformanceReadError||e instanceof PlanningServiceError||e instanceof PlanningContractError)throw e;
     throw new FinanceReadError("SOURCE_UNAVAILABLE");
   }finally{
     if(started){
@@ -109,4 +112,24 @@ export async function authorizedProjectRegister(deps:ReadDependencies,hash:strin
 }
 export async function authorizedProjectDetail(deps:ReadDependencies,hash:string,workspaceId:string,projectId:string){
   return authorizedProjectRead(deps,hash,workspaceId,(c,s)=>readProjectDetail(c,s,projectId));
+}
+
+// FIN.5E: evaluate within the existing authenticated, read-only snapshot.
+// The private authorizedProjectRead boundary performs fresh identity, selected
+// workspace, role and inactive-foundation checks AFTER the calculation.
+export type PlanningReadRequest={kind:"prepare"}|{kind:"evaluate";input:unknown};
+export async function authorizedFinancialPlanning(deps:ReadDependencies,hash:string,workspaceId:string,projectId:string,request:PlanningReadRequest){
+  if(!uuid(projectId)||projectId!==projectId.toLowerCase())throw new FinanceReadError("READ_CONTEXT_REQUIRED");
+  if(!request||!["prepare","evaluate"].includes(request.kind))throw new PlanningServiceError("INVALID_REQUEST");
+  return authorizedProjectRead(deps,hash,workspaceId,async(c,s)=>{
+    // Acquire from the authorized source, never from the request body.
+    // Read outside the generic service loader to retain typed source failures.
+    const detail=await readProjectDetail(c,s,projectId);
+    const planning=createFinancialPlanningService(async scope=>{
+      if(scope.workspaceId!==s.workspaceId||scope.projectId!==projectId)throw new FinanceReadError("READ_CONTEXT_REQUIRED");
+      return detail;
+    });
+    const scope={workspaceId:s.workspaceId,projectId};
+    return request.kind==="prepare"?planning.prepare(scope):planning.evaluate(scope,request.input);
+  });
 }
